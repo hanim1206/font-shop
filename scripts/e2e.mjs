@@ -6,6 +6,7 @@
 //   node scripts/e2e.mjs
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -78,7 +79,7 @@ r = await fetch(`${APP}/api/preview?font=dummy-gothic-regular&text=abc`, { heade
 assert.equal(r.status, 403);
 step("미리보기 제한: 한 번에 60자 초과 413, 다른 사이트에서 가져다 쓰기 403");
 // 글자를 바꿔 가며 모으기: 한 시간 300자에서 멈춘다. 프록시가 붙이는 맨 뒤 IP 로 세므로 앞에 가짜 IP 를 적어도 소용없다
-const pv = (from, n, xff) => fetch(`${APP}/api/preview?font=dummy-gothic-regular&text=${encodeURIComponent(Array.from({ length: n }, (_, i) => String.fromCharCode(0xac00 + (from + i) * 28)).join(""))}`, { headers: { "X-Forwarded-For": xff } });
+const pv = (from, n, xff) => fetch(`${APP}/api/preview?font=dummy-gothic-regular&text=${encodeURIComponent(Array.from({ length: n }, (_, i) => String.fromCharCode(0xac00 + (from + i) * 16)).join(""))}`, { headers: { "X-Forwarded-For": xff } });
 const collector = `203.0.113.${1 + Math.floor(Math.random() * 250)}`;
 const pieces = [];
 for (let i = 0; i < 5; i++) {
@@ -287,6 +288,30 @@ const rest = async (q, init = {}) => {
   assert.ok(res.ok, `${q}: ${res.status} ${await res.clone().text()}`);
   return res.json();
 };
+
+// 미리보기 한도는 DB 에 남는다: 받은 시각을 앞당겨 하루 한도와 하루 뒤를 확인하고, 동시 요청과 권한도 본다
+const visitorOf = (ip) => createHmac("sha256", env.FONTMARK_SECRET).update(`visitor:${ip}`).digest("hex").slice(0, 32);
+const glyphsOf = (ip) => rest(`preview_glyphs?visitor=eq.${visitorOf(ip)}&select=glyph,at`);
+const age = (ip, hours) => rest(`preview_glyphs?visitor=eq.${visitorOf(ip)}`, { method: "PATCH", body: JSON.stringify({ at: new Date(Date.now() - hours * 3600_000).toISOString() }) });
+assert.equal((await glyphsOf(collector)).length, 300);
+await age(collector, 2);
+for (let i = 5; i < 10; i++) assert.equal((await pv(i * 60, 60, collector)).status, 200);
+r = await pv(600, 1, collector);
+assert.equal(r.status, 429);
+assert.equal(await r.text(), "day");
+await age(collector, 25);
+assert.equal((await pv(600, 1, collector)).status, 200);
+assert.equal((await glyphsOf(collector)).length, 1, "하루 지난 줄은 지운다");
+const rush = `203.0.113.2:${Date.now()}`;
+const rushed = await Promise.all(Array.from({ length: 10 }, (_, i) => pv(i * 60, 60, rush)));
+assert.equal(rushed.filter((x) => x.status === 200).length, 5);
+assert.equal((await glyphsOf(rush)).length, 300);
+for (const [q, init] of [["preview_glyphs?select=visitor", {}], ["rpc/take_preview_glyphs", { method: "POST", body: JSON.stringify({ p_visitor: "x", p_glyphs: ["가"], p_hour_limit: 9, p_day_limit: 9 }) }]]) {
+  r = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/${q}`, { ...init, headers: { apikey: env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json" } });
+  assert.ok([401, 403, 404].includes(r.status), `${q}: ${r.status}`);
+}
+step("미리보기 한도: 하루 600자에서 429, 하루 지나면 풀리고 기록 삭제, 동시에 보내도 300자까지, 브라우저 키로는 못 읽음");
+
 const setStock = (slug, stock) => rest(`products?slug=eq.${slug}`, { method: "PATCH", body: JSON.stringify({ stock }) });
 const stockOf = async (slug) => (await rest(`products?slug=eq.${slug}&select=stock`))[0].stock;
 const row = async (orderId) => (await rest(`orders?order_id=eq.${orderId}&select=*,order_items(*),order_shipping(*),order_files(id),refunds(*)`))[0];

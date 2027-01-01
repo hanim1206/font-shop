@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   if (chars.length === 0) return new NextResponse("empty", { status: 400 });
   if (chars.length > MAX_CHARS_PER_REQUEST) return new NextResponse("too many characters", { status: 413 });
 
-  const taken = takeGlyphs(clientIp(req.headers) ?? "local", chars);
+  const taken = await takeGlyphs(clientIp(req.headers) ?? "local", chars);
   if (taken !== "ok") return new NextResponse(taken, { status: 429 }); // 본문: hour | day
 
   const woff2 = await previewWoff2(product, chars);

@@ -195,6 +195,20 @@ isOneToOne: true
                   Relationships: [
                     
                   ]
+                },"preview_glyphs": {
+                  Row: {
+                    "at": string,"glyph": string,"visitor": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "at"?: string,"glyph": string,"visitor": string
+                  }
+                  Update: {
+                    "at"?: string,"glyph"?: string,"visitor"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"products": {
                   Row: {
                     "created_at": string,"description": string,"download_name": string | null,"font_id": string | null,"kind": Database["public"]['Enums']["product_kind"],"master_file": string | null,"name": string,"on_sale": boolean,"price": number | null,"price_desktop": number | null,"price_web": number | null,"sample": string | null,"slug": string,"sort": number,"stock": number | null,"style": string | null,"tax_free": boolean,"updated_at": string,"weight": number | null
@@ -240,6 +254,9 @@ isOneToOne: false
                            },
 "reserve_stock":
 { Args: { "p_order_no": number }; Returns: boolean
+                           },
+"take_preview_glyphs":
+{ Args: { "p_day_limit": number,"p_glyphs": (string)[],"p_hour_limit": number,"p_visitor": string }; Returns: string
                            },
 "use_download_link":
 { Args: { "p_token_hash": string }; Returns: {
