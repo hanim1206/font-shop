@@ -364,6 +364,8 @@ def write_name_layer(font: TTFont, *, order_id: int, license_id: str, licensee: 
 
 def read_name_layer(font: TTFont) -> Dict[str, str]:
     out: Dict[str, str] = {}
+    if "name" not in font:                    # 웹폰트로 바꾸며 name 을 통째로 지운 파일
+        return out
     for rec in font["name"].names:
         try:
             s = rec.toUnicode()
@@ -416,7 +418,7 @@ def _find_glyph(suspect: TTFont, scmap: Dict[int, str], sorder: set, name: str, 
 
 
 def extract_outline_layer(suspect: TTFont, p: Plan) -> Dict:
-    scmap = suspect.getBestCmap()
+    scmap = (suspect.getBestCmap() if "cmap" in suspect else None) or {}
     sorder = set(suspect.getGlyphOrder())
     cache: Dict[str, Optional[Tuple[List[Tuple[int, int]], List[bool]]]] = {}
 
@@ -557,13 +559,17 @@ def cmd_embed(a) -> None:
 
 def cmd_extract(a) -> None:
     master = TTFont(a.master)
-    try:
-        suspect = TTFont(a.suspect)
-    except Exception as e:  # 폰트가 아니거나 깨진 파일
-        print(json.dumps({"suspect": a.suspect, "error": f"폰트로 읽을 수 없음: {e}"}, ensure_ascii=False))
-        return
     p = plan(master, a.secret, a.font_id)
-    report = {"suspect": a.suspect, "name_layer": read_name_layer(suspect), "outline_layer": extract_outline_layer(suspect, p)}
+    try:
+        # fontTools 는 표를 쓸 때 읽으므로, 깨진 파일은 여는 것만으로 드러나지 않고 읽는 도중에 오류가 난다
+        suspect = TTFont(a.suspect)
+        if not is_cff(suspect) and "glyf" not in suspect:
+            raise ValueError("글자 윤곽(glyf, CFF)이 없음")
+        suspect.getGlyphOrder()
+        report = {"suspect": a.suspect, "name_layer": read_name_layer(suspect), "outline_layer": extract_outline_layer(suspect, p)}
+    except Exception as e:  # 폰트가 아니거나 깨진 파일
+        print(json.dumps({"suspect": a.suspect, "error": f"폰트로 읽을 수 없음: {type(e).__name__} {e}"}, ensure_ascii=False))
+        return
     oid = report["outline_layer"].get("order_id")
     if a.orders and oid is not None:
         with open(a.orders, encoding="utf-8") as fh:

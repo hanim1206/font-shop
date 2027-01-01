@@ -17,6 +17,7 @@
 | 메일 링크 | `/download/[token]` | 7일·5회. 열어 보기만 해서는 횟수가 줄지 않음 (버튼 = POST) |
 | 라이선스 확인 | `/verify/[주문ID]` | 폰트 파일 name 테이블에 적힌 주소. 이름은 가려서 보여줌 |
 | 관리자 | `/admin/orders` | `ADMIN_EMAILS` 계정만. 주문·구매자·파일 해시·메일·다운로드·이력 |
+| 유출 파일 검사 | `/admin/leak-check` | `ADMIN_EMAILS` 계정만. 발견한 폰트 파일을 올리면 숨은 주문번호로 산 사람·라이선스·다운로드 기록을 찾음 |
 
 ## 흐름
 
@@ -51,7 +52,9 @@ POST /api/webhooks/toss  본문을 믿지 않고 paymentKey 로 재조회. DONE(
 
 ## 보안 포인트
 
-- **동적 서브셋 미리보기** (`lib/preview.ts`): 브라우저엔 입력한 글자만 든 작은 woff2 가 간다. 전체 폰트는 절대 안 내려감. 한 번에 서로 다른 글자 60자, IP 당 한 시간 1,500자 상한(글자를 바꿔 가며 모으는 것 방지), 다른 사이트에서 `@font-face` 로 끌어다 쓰면 403 (`Sec-Fetch-Site`). 마스터 파일은 `fonts/masters/`(공개 폴더 아님, git 제외).
+- **동적 서브셋 미리보기** (`lib/preview.ts`): 브라우저엔 입력한 글자만 든 작은 woff2 가 간다. 전체 폰트는 절대 안 내려감. 한 번에 서로 다른 글자 60자, IP 당 새로 받는 글자 한 시간 300자·하루 600자 상한(글자를 바꿔 가며 모으는 것 방지, 이미 받은 글자는 안 셈), 다른 사이트에서 `@font-face` 로 끌어다 쓰면 403 (`Sec-Fetch-Site`). 마스터 파일은 `fonts/masters/`(공개 폴더 아님, git 제외).
+- **미리보기 조각의 표시** (`lib/preview-master.ts`): 미리보기는 원본 대신 번호 1(`PREVIEW_MARK`)을 심은 마스터에서 자른다. 주문번호는 10001부터라 겹치지 않고, 조각을 모아 만든 파일은 유출 검사에서 "미리보기에서 모은 파일"로 나온다. 처음 한 번 만들어 비공개 버킷 `masters/preview/` 에 둔다.
+- **접속 IP** (`lib/client-ip.ts`): `X-Forwarded-For` 의 맨 뒤 값을 쓴다. 앞쪽은 보내는 사람이 꾸밀 수 있다. Cloud Run 앞에 Cloudflare Worker 를 두면 `TRUSTED_PROXY_HOPS=2` 로 바꾼다. 이때 Cloud Run 주소로 바로 들어오면 IP 를 꾸밀 수 있으므로 직접 접속도 막아야 한다.
 - **주문번호 워터마크** (`worker/fontmark.py`): 두 겹.
   - 보이는 층: name 테이블에 `Licensed to <이름> · <주문ID> · order #<번호>` + 확인 주소. 쉽게 지워지지만 "모르고 공유"를 막는다.
   - 안 보이는 층: 주문번호 32bit + CRC-16 을 글리프 좌표 홀짝(±1 unit, 눈으로 구분 불가)에 넣는다. 위치는 `FONTMARK_SECRET` 으로 정해져서 비밀키 없이는 못 찾는다. 이름을 지우고 일부 글자만 남겨 WOFF2 로 바꿔도 남는다.
@@ -102,7 +105,7 @@ node scripts/e2e.mjs                                            # Playwright 로
 ```
 
 `supabase db reset` 을 하면 주문번호가 처음부터 다시 시작하므로 Mailpit 의 예전 메일도 지운다 (`curl -X DELETE http://127.0.0.1:54324/api/v1/messages`).
-2027-01-01 에는 책 주문, 부분 취소, 동시 결제, 나뉜 장바구니와 책 결제 화면을 더한 27개가 모두 통과했다.
+2027-01-01 에는 책 주문, 부분 취소, 동시 결제, 나뉜 장바구니와 책 결제 화면, 미리보기 한도와 유출 파일 검사를 더한 31개가 모두 통과했다.
 
 2026-11-02 결과 (모두 통과):
 
@@ -153,7 +156,7 @@ Docker 없이 Cloud Build 로 이미지를 만든다 (`cloudbuild.yaml`, `script
 - **DB 와 앱을 함께 바꾼다**: `20270101000000_products_books_refunds` 를 적용하면 예전 코드는 주문을 만들지 못한다(`orders.kind` 필수). 마이그레이션 직후 새 코드를 배포하고, `products` 표에 상품을 넣어야 목록이 보인다.
 - Supabase 클라우드 프로젝트 생성 → `npx supabase link` → `npx supabase db push`. Auth 설정에서 **이메일 인증(Confirm email)을 켠다** (로컬은 꺼져 있음). Site URL·Redirect URL 에 배포 주소 + `/auth/callback`.
 - 워터마크는 Python 이 필요하다. Vercel 같은 서버리스에선 Python 을 같이 못 돌리므로, 웹은 Vercel 에 두고 `fontmark` 를 작은 워커(Fly.io, Railway 등)로 떼어 큐로 연결하거나, 둘 다 Python 이 깔린 컨테이너 하나(Render, Fly)에 올린다.
-- 동적 서브셋 IP 제한은 지금 메모리에 있다. 서버가 여러 대면 Redis(Upstash 등)로 옮긴다.
+- 동적 서브셋 IP 제한은 지금 메모리에 있다. 서버가 쉬었다 다시 켜지면 센 것이 지워진다. 하루 한도를 확실히 지키거나 서버가 여러 대면 Redis(Upstash 등)로 옮긴다.
 - 라이브 결제: 사업자등록 + 통신판매업 신고 → 토스페이먼츠 계약 → 라이브 키는 배포 환경 변수에만. 하단 사업자 정보(`lib/catalog.ts` 의 `SELLER`)를 실제 정보로.
 
 ## 파일
@@ -163,6 +166,7 @@ Docker 없이 Cloud Build 로 이미지를 만든다 (`cloudbuild.yaml`, `script
 | `lib/products.ts` | `products` 표에서 상품·가격·재고 읽기 |
 | `lib/catalog.ts` | 상품 타입, 장바구니 금액 계산, 배송지 검사, 판매자 정보 |
 | `lib/preview.ts`, `app/api/preview` | 동적 서브셋 미리보기 (harfbuzz wasm, `subset-font`) |
+| `lib/leak-check.ts`, `app/admin/leak-check` | 유출 의심 파일을 폰트마다 대 보고 주문 기록과 맞추기 |
 | `lib/orders.ts` | 주문 저장·조건부 상태 전이 |
 | `lib/toss.ts` | 토스 승인·조회 API |
 | `lib/fulfill.ts`, `lib/fontmark.ts` | 결제 후 워터마크 파일 생성 → 저장 → 링크 → 메일 |
@@ -172,7 +176,7 @@ Docker 없이 Cloud Build 로 이미지를 만든다 (`cloudbuild.yaml`, `script
 | `supabase/migrations/` | 테이블, RLS, 다운로드 링크 함수, 비공개 버킷 |
 | `scripts/mock-toss.mjs`, `scripts/e2e.mjs` | 목 서버와 화면 점검 |
 
-유출 의심 파일 검사:
+유출 의심 파일은 관리자 화면에서 검사한다. 명령어로 할 때:
 
 ```bash
 FONTMARK_SECRET=... python3 worker/fontmark.py extract \

@@ -77,6 +77,21 @@ assert.equal(r.status, 413);
 r = await fetch(`${APP}/api/preview?font=dummy-gothic-regular&text=abc`, { headers: { "Sec-Fetch-Site": "cross-site" } });
 assert.equal(r.status, 403);
 step("미리보기 제한: 한 번에 60자 초과 413, 다른 사이트에서 가져다 쓰기 403");
+// 글자를 바꿔 가며 모으기: 한 시간 300자에서 멈춘다. 프록시가 붙이는 맨 뒤 IP 로 세므로 앞에 가짜 IP 를 적어도 소용없다
+const pv = (from, n, xff) => fetch(`${APP}/api/preview?font=dummy-gothic-regular&text=${encodeURIComponent(Array.from({ length: n }, (_, i) => String.fromCharCode(0xac00 + (from + i) * 28)).join(""))}`, { headers: { "X-Forwarded-For": xff } });
+const collector = `203.0.113.${1 + Math.floor(Math.random() * 250)}`;
+const pieces = [];
+for (let i = 0; i < 5; i++) {
+  r = await pv(i * 60, 60, `10.0.0.${i}, ${collector}`);
+  assert.equal(r.status, 200);
+  pieces.push(Buffer.from(await r.arrayBuffer()));
+}
+r = await pv(300, 1, `10.9.9.9, ${collector}`);
+assert.equal(r.status, 429);
+assert.equal(await r.text(), "hour");
+assert.equal((await pv(0, 60, collector)).status, 200, "이미 받은 글자는 다시 볼 수 있다");
+assert.equal((await pv(300, 1, "198.51.100.7")).status, 200, "다른 사람은 그대로 쓸 수 있다");
+step("미리보기 한도: 한 시간 300자에서 429, 가짜 IP 로 못 피함, 이미 받은 글자와 다른 사람은 그대로");
 
 // 3. 장바구니: 상세에서 라이선스 골라 담기 → 장바구니 → 결제 페이지
 await page.goto(`${APP}/fonts/dummy-gothic-regular`);
@@ -230,6 +245,42 @@ r = await (await other.page.goto(`${APP}/admin/orders`)).status();
 assert.equal(r, 404);
 step("관리자 주문 목록에 항목·라이선스·도메인·사업자번호·파일 해시·메일·다운로드 기록, 일반 회원은 404");
 
+// 8-1. 유출 파일 검사
+await ap.getByRole("link", { name: "유출 파일 검사" }).click();
+await ap.waitForURL(`${APP}/admin/leak-check`);
+const check = async (name, buffer) => {
+  await ap.setInputFiles("#suspect", { name, mimeType: "application/octet-stream", buffer });
+  await ap.getByRole("button", { name: "검사하기" }).click();
+  await ap.locator('.leak-result, [aria-live="polite"] > .error').first().waitFor({ timeout: 120_000 });
+  return ap.locator('[aria-live="polite"]').innerText();
+};
+let found = await check("attacked.woff2", readFileSync(attacked));
+assert.match(found, /산 사람을 찾았어요/);
+assert.ok(found.includes(`#${orderNo}`) && found.includes(buyerEmail) && found.includes("홍길동 스튜디오") && found.includes("메일 링크"), found);
+if (process.env.SHOTS) {
+  await ap.setViewportSize({ width: 390, height: 844 });
+  await ap.screenshot({ path: `${process.env.SHOTS}/leak-check.png`, fullPage: true });
+  await ap.setViewportSize({ width: 1280, height: 720 });
+}
+found = await check("web.woff2", readFileSync(path.join(unzipped, "Web/HanimDummyGothic-Bold-Web.woff2")));
+assert.match(found, /산 사람을 찾았어요[\s\S]*Bold/);
+// 10MB 넘는 파일도 잘리지 않는다 (뒤에 빈 바이트를 붙여 12MB 로 만든다)
+found = await check("big.ttf", Buffer.concat([readFileSync(file), Buffer.alloc(6 * 1024 * 1024)]));
+assert.ok(found.includes(`#${orderNo}`), found);
+step("유출 파일 검사: 이름을 지운 서브셋·Web 파일·12MB 파일에서 산 사람과 다운로드 기록 표시");
+found = await check("collected.woff2", pieces[0]);
+assert.match(found, /미리보기에서 모은 파일이에요/);
+step("유출 파일 검사: 미리보기 조각은 판매 파일과 구분");
+found = await check("original.ttf", readFileSync("fonts/masters/HanimDummyGothic-Regular-1.000.ttf"));
+assert.match(found, /숨은 번호를 찾지 못했어요/);
+found = await check("bought.zip", readFileSync(zip));
+assert.match(found, /폰트 파일로 읽을 수 없어요/);
+found = await check("broken.ttf", Buffer.concat([readFileSync(file).subarray(0, 4), Buffer.alloc(100)]));
+assert.match(found, /폰트 파일로 읽을 수 없어요/);
+assert.equal((await other.page.goto(`${APP}/admin/leak-check`)).status(), 404);
+assert.equal(await other.page.evaluate(async () => { const b = new FormData(); b.set("file", new File(["x"], "x.ttf")); return (await fetch("/api/admin/leak-check", { method: "POST", body: b })).status; }), 403);
+step("유출 파일 검사: 표시 없는 원본·ZIP·깨진 파일은 안내만, 일반 회원은 404·403");
+
 // DB 를 직접 들여다보고 시험용 재고를 맞춘다 (secret key, 로컬 전용)
 const rest = async (q, init = {}) => {
   const res = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/${q}`, { ...init, headers: { apikey: env.SUPABASE_SECRET_KEY, "Content-Type": "application/json", Prefer: "return=representation", ...init.headers } });
@@ -290,7 +341,7 @@ r = await (await fetch(`${APP}/verify/${b.orderId}`)).text();
 assert.match(r, /확인되지 않는 라이선스/);
 const seenByOther = await other.page.evaluate(async () => (await fetch("/account")).text());
 assert.ok(!seenByOther.includes("더미 글자책"), "남의 책 주문은 안 보임");
-await ap.reload();
+await ap.goto(`${APP}/admin/orders`);
 await ap.locator("td", { hasText: "받는 사람 홍길동" }).first().waitFor();
 step("관리자 목록에 책 주문의 받는 사람·배송 상태 표시, 책 주문은 라이선스 확인에 나오지 않음");
 

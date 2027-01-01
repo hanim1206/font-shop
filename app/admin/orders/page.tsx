@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { isAdminEmail } from "@/lib/env";
 import { listAllOrders } from "@/lib/orders";
+import AdminNav from "../AdminNav";
 import { currentUser } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +14,7 @@ export default async function AdminOrders() {
   const kst = (s: string | null) => (s ? new Date(s).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "-");
   return (
     <>
+      <AdminNav />
       <h1>주문 {orders.length}건</h1>
       <div className="table-wrap">
         <table className="admin">

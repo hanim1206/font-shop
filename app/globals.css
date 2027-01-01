@@ -83,3 +83,9 @@ ul.cart-lines li > .row > :last-child, ul.cart-lines li.row > :last-child { flex
   header.site .wrap { height: auto; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 12px; padding-bottom: 12px; }
   header.site nav { flex-wrap: wrap; gap: 8px 14px; }
 }
+/* 관리자 */
+.admin-nav { display: flex; gap: 16px; margin: 0 0 20px; font-size: 14px; }
+input[type="file"] { width: 100%; margin-bottom: 12px; font-size: 14px; }
+.leak-result { margin-top: 20px; }
+.leak-result h2 { margin-top: 0; }
+.leak-result dl.kv { grid-template-columns: 80px 1fr; overflow-wrap: anywhere; }

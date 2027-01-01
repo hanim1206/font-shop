@@ -19,6 +19,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // 정적 파일·미리보기 폰트·웹훅은 건너뛴다
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/preview|api/webhooks).*)"],
+  // 정적 파일·미리보기 폰트·웹훅은 건너뛴다. 유출 검사는 proxy 를 거치면 10MB 에서 잘리므로 뺀다 (권한은 라우트가 확인)
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/preview|api/webhooks|api/admin/leak-check).*)"],
 };

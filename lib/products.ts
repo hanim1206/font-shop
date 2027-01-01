@@ -44,6 +44,13 @@ export async function findBook(slug: string): Promise<BookProduct | null> {
   return data && toBook(data);
 }
 
+/** 유출 검사용. 판매를 멈춘 폰트도 이미 팔렸을 수 있으므로 모두 읽는다. */
+export async function listAllFonts(): Promise<FontProduct[]> {
+  const { data, error } = await supabaseAdmin().from("products").select().eq("kind", "font").order("sort").order("slug");
+  if (error) throw new Error(`products: ${error.message}`);
+  return data.map(toFont);
+}
+
 /** 폰트 하나. 이미 산 주문의 파일을 만들 때는 판매를 멈춘 폰트도 찾아야 한다 (includeHidden). */
 export async function findFont(slug: string, { includeHidden = false } = {}): Promise<FontProduct | null> {
   let q = supabaseAdmin().from("products").select().eq("kind", "font").eq("slug", slug);
