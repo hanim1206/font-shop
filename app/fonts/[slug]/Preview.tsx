@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-// 입력할 때마다(250ms 디바운스) 그 글자만 담긴 woff2 를 받아 FontFace 로 적용한다.
+// 입력할 때마다(500ms 디바운스, 한글 조합 중간 글자가 한도를 쓰지 않게) 그 글자만 담긴 woff2 를 받아 FontFace 로 적용한다.
 export default function Preview({ slug, initial, maxChars }: { slug: string; initial: string; maxChars: number }) {
   const [text, setText] = useState(initial);
   const [size, setSize] = useState(56);
@@ -22,7 +22,8 @@ export default function Preview({ slug, initial, maxChars }: { slug: string; ini
       const qs = new URLSearchParams({ font: slug, text: unique.sort().join("") });
       try {
         const res = await fetch(`/api/preview?${qs}`);
-        if (!res.ok) throw new Error(res.status === 429 ? "미리보기 한도를 넘었습니다. 잠시 후 다시 시도해 주세요." : `미리보기 실패 (${res.status})`);
+        if (res.status === 429) throw new Error((await res.text()) === "day" ? "오늘 미리 볼 수 있는 글자를 모두 썼어요. 내일 다시 볼 수 있어요." : "한 시간에 미리 볼 수 있는 글자를 모두 썼어요. 조금 뒤에 다시 입력해 주세요.");
+        if (!res.ok) throw new Error(`미리보기 실패 (${res.status})`);
         const buf = await res.arrayBuffer();
         const name = `pv-${slug}-${my}`;
         const face = new FontFace(name, buf);
@@ -38,7 +39,7 @@ export default function Preview({ slug, initial, maxChars }: { slug: string; ini
           setMessage((e as Error).message);
         }
       }
-    }, 250);
+    }, 500);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, slug]);

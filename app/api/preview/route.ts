@@ -1,6 +1,7 @@
 // 상세페이지 미리보기용 동적 서브셋. GET /api/preview?font=<slug>&text=<글자들>
 import { NextResponse } from "next/server";
-import { allowGlyphs, MAX_CHARS_PER_REQUEST, previewWoff2, uniqueChars } from "@/lib/preview";
+import { clientIp } from "@/lib/client-ip";
+import { takeGlyphs, MAX_CHARS_PER_REQUEST, previewWoff2, uniqueChars } from "@/lib/preview";
 import { findFont } from "@/lib/products";
 
 export async function GET(req: Request) {
@@ -16,8 +17,8 @@ export async function GET(req: Request) {
   if (chars.length === 0) return new NextResponse("empty", { status: 400 });
   if (chars.length > MAX_CHARS_PER_REQUEST) return new NextResponse("too many characters", { status: 413 });
 
-  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "local";
-  if (!allowGlyphs(ip, chars)) return new NextResponse("preview limit reached", { status: 429 });
+  const taken = takeGlyphs(clientIp(req.headers) ?? "local", chars);
+  if (taken !== "ok") return new NextResponse(taken, { status: 429 }); // 본문: hour | day
 
   const woff2 = await previewWoff2(product, chars);
   return new NextResponse(new Uint8Array(woff2), {

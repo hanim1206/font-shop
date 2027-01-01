@@ -1,5 +1,6 @@
 // 비공개 버킷에서 파일을 꺼내 attachment 로 내려준다. 내려줄 때마다 downloads 에 기록.
 import "server-only";
+import { clientIp } from "./client-ip";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "./supabase/admin";
 
@@ -30,7 +31,7 @@ export async function streamOrderFile(opts: {
     file_id: file.id,
     link_id: opts.linkId ?? null,
     via: opts.via,
-    ip: (opts.req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || null,
+    ip: clientIp(opts.req.headers),
     ua: opts.req.headers.get("user-agent"),
   });
 
