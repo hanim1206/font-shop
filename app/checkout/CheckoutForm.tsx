@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { PublicProduct } from "@/lib/catalog";
-import { useTossPay } from "@/lib/toss-client";
+import { useTossPay, type PayMethodId } from "@/lib/toss-client";
 import { CartLines, useCartLines } from "../cart/CartView";
+import PayMethod from "./PayMethod";
 
 type Props = { catalog: PublicProduct[]; licenseLabels: Record<string, string>; email: string; clientKey: string; customerKey: string };
 
@@ -17,6 +18,7 @@ export default function CheckoutForm({ catalog, licenseLabels, email, clientKey,
   const [domain, setDomain] = useState("");
   const [agreedWaiver, setAgreedWaiver] = useState(false);
   const [agreedEula, setAgreedEula] = useState(false);
+  const [method, setMethod] = useState<PayMethodId>("card");
   const { pay, ready, busy, error } = useTossPay(clientKey, customerKey);
 
   if (!loaded) return null;
@@ -34,7 +36,7 @@ export default function CheckoutForm({ catalog, licenseLabels, email, clientKey,
       webDomain: hasWeb ? domain : "",
       agreedWithdrawalWaiver: agreedWaiver,
       agreedEula,
-    }, total, licensee);
+    }, total, licensee, method);
 
   return (
     <>
@@ -61,7 +63,7 @@ export default function CheckoutForm({ catalog, licenseLabels, email, clientKey,
       )}
       <p className="muted">다운로드 링크는 가입한 이메일 <strong>{email}</strong> 로 보냅니다.</p>
 
-      <p>결제수단: 토스페이 (테스트)</p>
+      <PayMethod value={method} onChange={setMethod} />
 
       <div className="card">
         <label className="check">
@@ -75,7 +77,7 @@ export default function CheckoutForm({ catalog, licenseLabels, email, clientKey,
       </div>
 
       {error && <p className="error">{error}</p>}
-      <button className="block" disabled={!canPay} onClick={submit}>토스페이로 {total.toLocaleString("ko-KR")}원 결제하기</button>
+      <button className="block" disabled={!canPay} onClick={submit}>{total.toLocaleString("ko-KR")}원 결제하기</button>
       <p className="muted">테스트 결제입니다. 실제 돈은 나가지 않습니다.</p>
     </>
   );

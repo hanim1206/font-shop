@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import type { PublicBook } from "@/lib/catalog";
-import { useTossPay } from "@/lib/toss-client";
+import { useTossPay, type PayMethodId } from "@/lib/toss-client";
 import { BookLines, useBookLines } from "../../cart/CartView";
+import PayMethod from "../PayMethod";
 
 type Props = { books: PublicBook[]; shippingFee: number; clientKey: string; customerKey: string };
 
@@ -13,6 +14,7 @@ const EMPTY = { recipient: "", phone: "", postcode: "", address1: "", address2: 
 export default function BookCheckoutForm({ books, shippingFee, clientKey, customerKey }: Props) {
   const { loaded, lines, short, subtotal } = useBookLines(books);
   const [to, setTo] = useState(EMPTY);
+  const [method, setMethod] = useState<PayMethodId>("card");
   const { pay, ready, busy, error } = useTossPay(clientKey, customerKey);
 
   if (!loaded) return null;
@@ -27,7 +29,7 @@ export default function BookCheckoutForm({ books, shippingFee, clientKey, custom
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    pay({ kind: "book", items: lines.map((l) => ({ slug: l.book.slug, quantity: l.quantity })), shipping: to }, total, to.recipient);
+    pay({ kind: "book", items: lines.map((l) => ({ slug: l.book.slug, quantity: l.quantity })), shipping: to }, total, to.recipient, method);
   };
 
   return (
@@ -49,10 +51,10 @@ export default function BookCheckoutForm({ books, shippingFee, clientKey, custom
       <label htmlFor="memo">배송 메모 <span className="muted">(선택)</span></label>
       <input type="text" maxLength={200} {...field("memo")} />
 
-      <p>결제수단: 토스페이 (테스트)</p>
+      <PayMethod value={method} onChange={setMethod} />
       {short && <p className="error">재고가 모자랍니다. <Link href="/cart">장바구니</Link>에서 수량을 줄여 주세요.</p>}
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="block" type="submit" disabled={!ready || busy || short}>토스페이로 {total.toLocaleString("ko-KR")}원 결제하기</button>
+      <button className="block" type="submit" disabled={!ready || busy || short}>{total.toLocaleString("ko-KR")}원 결제하기</button>
       <p className="muted">테스트 결제입니다. 실제 돈은 나가지 않습니다.</p>
     </form>
   );

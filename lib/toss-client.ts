@@ -17,7 +17,14 @@ const ERRORS: Record<string, string> = {
   INVALID_SHIPPING: "받는 사람, 전화번호, 우편번호 5자리, 주소를 확인해 주세요.",
 };
 
-/** pay(주문 내용, 화면에 보인 합계, 구매자 이름): 서버에 주문을 만들고 토스 결제창을 연다. */
+/** card: 통합결제창에서 카드사나 간편결제를 고른다. tosspay: 토스페이로 바로 간다. */
+export const PAY_METHODS = {
+  card: { label: "카드·간편결제", card: { flowMode: "DEFAULT" } },
+  tosspay: { label: "토스페이", card: { flowMode: "DIRECT", easyPay: "TOSSPAY" } },
+} as const;
+export type PayMethodId = keyof typeof PAY_METHODS;
+
+/** pay(주문 내용, 화면에 보인 합계, 구매자 이름, 결제수단): 서버에 주문을 만들고 토스 결제창을 연다. */
 export function useTossPay(clientKey: string, customerKey: string) {
   const payment = useRef<TossPaymentsPayment | null>(null);
   const [ready, setReady] = useState(false);
@@ -37,7 +44,7 @@ export function useTossPay(clientKey: string, customerKey: string) {
     return () => { cancelled = true; };
   }, [clientKey, customerKey]);
 
-  const pay = useCallback(async (body: object, total: number, customerName: string) => {
+  const pay = useCallback(async (body: object, total: number, customerName: string, method: PayMethodId) => {
     if (!payment.current) return;
     setBusy(true);
     setError("");
@@ -51,7 +58,7 @@ export function useTossPay(clientKey: string, customerKey: string) {
         amount: { currency: "KRW", value: order.amount },
         // 면세 금액은 복합과세로 계약한 상점에서만 쓰인다. 면세 상품이 있을 때만 보낸다.
         ...(order.taxFreeAmount > 0 ? { taxFreeAmount: order.taxFreeAmount } : {}),
-        card: { flowMode: "DIRECT", easyPay: "TOSSPAY" },
+        card: PAY_METHODS[method].card,
         orderId: order.orderId,
         orderName: order.orderName,
         customerEmail: order.customerEmail,
