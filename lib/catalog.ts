@@ -59,6 +59,7 @@ export const itemNameOf = (p: FontProduct, license: LicenseType) => `${p.family}
 export const MAX_CART_ITEMS = 10; // 결제 후 항목마다 워터마크를 넣으므로(항목당 수 초) 한 주문의 상한
 
 export type CartItem = { slug: string; license: LicenseType };
+export type BookCartItem = { slug: string; quantity: number };
 
 /** order_items 에 저장할 항목. 책은 fontId 와 license 가 없다. */
 export type PricedItem = {
@@ -90,7 +91,7 @@ export function priceFontCart(raw: unknown, products: FontProduct[]): PricedCart
   return { items, shippingFee: 0, taxFreeAmount: 0, total: items.reduce((s, i) => s + i.price, 0) };
 }
 
-export const MAX_BOOK_QUANTITY = 99;
+export const MAX_BOOK_QUANTITY = 10; // 한 주문에서 같은 책을 살 수 있는 최대 권수
 // 국내 배송비. 팀이 정하기 전의 임시 값이다.
 export const SHIPPING_FEE = 3000;
 
@@ -137,6 +138,12 @@ export function publicCatalog(products: FontProduct[]) {
   return products.map((p) => ({ slug: p.slug, family: p.family, style: p.style, prices: p.prices }));
 }
 export type PublicProduct = ReturnType<typeof publicCatalog>[number];
+
+/** 책 화면에 넘겨도 되는 정보. 정확한 재고 대신 한 번에 살 수 있는 수량만 준다 (0 이면 품절). */
+export function publicBooks(products: BookProduct[]) {
+  return products.map((p) => ({ slug: p.slug, name: p.name, price: p.price, max: Math.min(p.stock, MAX_BOOK_QUANTITY) }));
+}
+export type PublicBook = ReturnType<typeof publicBooks>[number];
 
 export const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 

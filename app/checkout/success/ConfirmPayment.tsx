@@ -48,7 +48,7 @@ export default function ConfirmPayment(props: { paymentKey: string; orderId: str
       .then(async (r) => {
         const body = await r.json();
         if (!r.ok) throw new Error(body.message ?? body.error);
-        if (body.order.kind === "font") clearCart(); // 결제가 끝났으니 폰트 장바구니를 비운다
+        clearCart(body.order.kind); // 결제가 끝난 종류의 장바구니만 비운다
         setState({ done: body.order });
         setTimeout(() => setShowResult(true), 400); // 100% 를 잠깐 보여 준다
       })

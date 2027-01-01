@@ -1,23 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { loadTossPayments, type TossPaymentsPayment } from "@tosspayments/tosspayments-sdk";
+import { useState } from "react";
 import type { PublicProduct } from "@/lib/catalog";
+import { useTossPay } from "@/lib/toss-client";
 import { CartLines, useCartLines } from "../cart/CartView";
 
 type Props = { catalog: PublicProduct[]; licenseLabels: Record<string, string>; email: string; clientKey: string; customerKey: string };
-
-const ERRORS: Record<string, string> = {
-  EMPTY_CART: "장바구니가 비어 있습니다.",
-  TOO_MANY_ITEMS: "한 번에 결제할 수 있는 개수를 넘었습니다.",
-  INVALID_ITEM: "판매하지 않는 상품이 담겨 있습니다. 장바구니를 확인해 주세요.",
-  DUPLICATE_ITEM: "같은 상품이 두 번 담겨 있습니다.",
-  INVALID_LICENSEE: "라이선스 사용자 이름을 확인해 주세요.",
-  INVALID_BIZ_NO: "사업자등록번호는 숫자 10자리입니다.",
-  INVALID_DOMAIN: "Web 라이선스를 쓸 도메인을 example.com 형태로 적어 주세요.",
-  CONSENT_REQUIRED: "필수 동의 항목을 확인해 주세요.",
-};
 
 export default function CheckoutForm({ catalog, licenseLabels, email, clientKey, customerKey }: Props) {
   const { loaded, lines, total } = useCartLines(catalog);
@@ -28,72 +17,24 @@ export default function CheckoutForm({ catalog, licenseLabels, email, clientKey,
   const [domain, setDomain] = useState("");
   const [agreedWaiver, setAgreedWaiver] = useState(false);
   const [agreedEula, setAgreedEula] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const paymentRef = useRef<TossPaymentsPayment | null>(null);
-
-  // 토스페이 결제창만 연다 (개발 모드 effect 두 번 실행 대비)
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const toss = await loadTossPayments(clientKey);
-        if (cancelled) return;
-        // customerKey 는 추측하기 어려운 값이어야 한다 → Supabase user id(UUID)
-        paymentRef.current = toss.payment({ customerKey });
-        setReady(true);
-      } catch (e) {
-        if (!cancelled) setError(`결제 모듈을 불러오지 못했습니다: ${(e as Error).message}`);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [clientKey, customerKey]);
+  const { pay, ready, busy, error } = useTossPay(clientKey, customerKey);
 
   if (!loaded) return null;
   if (!lines.length) return <p>장바구니가 비어 있습니다. <Link href="/">폰트 보러 가기</Link></p>;
 
   const canPay = ready && !busy && agreedWaiver && agreedEula && licensee.trim() && (!hasWeb || domain.trim());
 
-  async function pay() {
-    if (!paymentRef.current) return;
-    setBusy(true);
-    setError("");
-    try {
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kind: "font",
-          items: lines.map((l) => ({ slug: l.slug, license: l.license })),
-          licenseeName: licensee,
-          licenseeType,
-          bizNo: licenseeType === "company" ? bizNo : "",
-          webDomain: hasWeb ? domain : "",
-          agreedWithdrawalWaiver: agreedWaiver,
-          agreedEula,
-        }),
-      });
-      const order = await res.json();
-      if (!res.ok) throw new Error(ERRORS[order.error] ?? order.error ?? "주문 생성 실패");
-      if (order.amount !== total) throw new Error("가격이 바뀌었습니다. 새로고침 후 다시 시도해 주세요.");
-      await paymentRef.current.requestPayment({
-        method: "CARD",
-        amount: { currency: "KRW", value: order.amount },
-        card: { flowMode: "DIRECT", easyPay: "TOSSPAY" },
-        orderId: order.orderId,
-        orderName: order.orderName,
-        customerEmail: order.customerEmail,
-        customerName: licensee,
-        successUrl: `${window.location.origin}/checkout/success`,
-        failUrl: `${window.location.origin}/checkout/fail`,
-      });
-    } catch (e) {
-      // 결제창을 닫으면 여기로 온다. 주문은 READY 로 남는다.
-      setError((e as Error).message);
-      setBusy(false);
-    }
-  }
+  const submit = () =>
+    pay({
+      kind: "font",
+      items: lines.map((l) => ({ slug: l.slug, license: l.license })),
+      licenseeName: licensee,
+      licenseeType,
+      bizNo: licenseeType === "company" ? bizNo : "",
+      webDomain: hasWeb ? domain : "",
+      agreedWithdrawalWaiver: agreedWaiver,
+      agreedEula,
+    }, total, licensee);
 
   return (
     <>
@@ -134,7 +75,7 @@ export default function CheckoutForm({ catalog, licenseLabels, email, clientKey,
       </div>
 
       {error && <p className="error">{error}</p>}
-      <button className="block" disabled={!canPay} onClick={pay}>토스페이로 {total.toLocaleString("ko-KR")}원 결제하기</button>
+      <button className="block" disabled={!canPay} onClick={submit}>토스페이로 {total.toLocaleString("ko-KR")}원 결제하기</button>
       <p className="muted">테스트 결제입니다. 실제 돈은 나가지 않습니다.</p>
     </>
   );

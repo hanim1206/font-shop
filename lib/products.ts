@@ -38,6 +38,12 @@ async function listOnSale(kind: "font" | "book"): Promise<Row[]> {
 export const listFonts = async () => (await listOnSale("font")).map(toFont);
 export const listBooks = async () => (await listOnSale("book")).map(toBook);
 
+export async function findBook(slug: string): Promise<BookProduct | null> {
+  const { data, error } = await supabaseAdmin().from("products").select().eq("kind", "book").eq("slug", slug).eq("on_sale", true).maybeSingle();
+  if (error) throw new Error(`products: ${error.message}`);
+  return data && toBook(data);
+}
+
 /** 폰트 하나. 이미 산 주문의 파일을 만들 때는 판매를 멈춘 폰트도 찾아야 한다 (includeHidden). */
 export async function findFont(slug: string, { includeHidden = false } = {}): Promise<FontProduct | null> {
   let q = supabaseAdmin().from("products").select().eq("kind", "font").eq("slug", slug);

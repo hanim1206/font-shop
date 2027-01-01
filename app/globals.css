@@ -69,8 +69,17 @@ fieldset.licenses legend { font-size: 14px; font-weight: 600; margin-bottom: 8px
 .actions button.ghost { padding: 13px 18px; font-size: 15px; }
 ul.cart-lines { list-style: none; margin: 0; padding: 0; }
 ul.cart-lines li { padding: 10px 0; border-bottom: 1px solid var(--line); align-items: center; }
+ul.cart-lines li > .row > :last-child, ul.cart-lines li.row > :last-child { flex-shrink: 0; white-space: nowrap; }
 .cart-total { padding-top: 12px; }
 .seg { display: flex; gap: 16px; }
 .seg .check { margin: 4px 0; }
 .files { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .files form { margin: 0; }
+.book-controls { margin-top: 8px; align-items: center; }
+.stepper { display: inline-flex; align-items: center; gap: 10px; }
+.stepper button.ghost { min-width: 40px; min-height: 40px; }
+/* 메뉴가 늘어 좁은 화면에서는 로고 아래 줄로 내린다 */
+@media (max-width: 600px) {
+  header.site .wrap { height: auto; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 12px; padding-bottom: 12px; }
+  header.site nav { flex-wrap: wrap; gap: 8px 14px; }
+}

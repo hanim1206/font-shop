@@ -95,7 +95,7 @@ assert.equal(await page.locator("ul.cart-lines li").count(), 2);
 assert.ok(await page.getByText("71,000원").isVisible());
 step("상세에서 Desktop·Web 골라 담기 → 장바구니 3개 126,000원 → 하나 빼면 71,000원");
 
-await page.getByRole("link", { name: "결제하기" }).click();
+await page.getByRole("link", { name: "폰트 결제하기" }).click();
 await page.waitForURL(`${APP}/checkout`);
 await page.getByText(buyerEmail).waitFor(); // 주소가 바뀐 뒤 내용이 잠시 늦게 그려질 수 있다
 assert.equal(await page.locator("#domain").count(), 0, "Web 항목이 없으면 도메인 칸 없음");
@@ -266,7 +266,7 @@ r = await bookOrder(page, [...BOOKS, { slug: "dummy-gothic-regular", quantity: 1
 assert.equal(r.body.error, "INVALID_ITEM", "책 주문에 폰트를 섞을 수 없다");
 r = await order(page, { items: [{ slug: "dummy-book-type", license: "desktop" }] });
 assert.equal(r.body.error, "INVALID_ITEM", "폰트 주문에 책을 섞을 수 없다");
-for (const q of [0, 1.5, "2", 100]) assert.equal((await bookOrder(page, [{ slug: "dummy-book-type", quantity: q }])).body.error, "INVALID_QUANTITY");
+for (const q of [0, 1.5, "2", 11]) assert.equal((await bookOrder(page, [{ slug: "dummy-book-type", quantity: q }])).body.error, "INVALID_QUANTITY");
 r = await bookOrder(page, [{ slug: "dummy-book-note", quantity: 6 }]);
 assert.deepEqual([r.status, r.body.error], [409, "OUT_OF_STOCK"]);
 r = await bookOrder(page, BOOKS, { ...SHIPPING, postcode: "123" });
@@ -318,13 +318,83 @@ assert.equal(await stockOf("dummy-book-note"), 0);
 // 승인이 실패하면 잡아 둔 재고를 돌려준다
 await setStock("dummy-book-note", 1);
 const o3 = (await bookOrder(page, one)).body;
-r = await confirm(page, "bad_key", o3);
+r = await confirm(page, `bad_${Date.now()}`, o3);
 assert.equal(r.status, 400);
 assert.equal(await stockOf("dummy-book-note"), 1);
 await setStock("dummy-book-note", 5);
 step("마지막 한 권을 둘이 동시에 결제 → 한 사람만 승인, 승인 실패 시 재고 복구");
 
-// 13. 전액 취소 웹훅 → 다운로드 막힘
+// 13. 나뉜 장바구니와 책 결제 화면. 토스 SDK 는 결제창에 넘긴 값만 기록하는 가짜로 바꾼다
+await ctx.route("https://js.tosspayments.com/**", (route) =>
+  route.fulfill({ contentType: "text/javascript", body: "window.TossPayments = () => ({ payment: () => ({ requestPayment: async (a) => { window.__pay = a; await new Promise(() => {}); } }) });" }));
+await page.evaluate(() => { localStorage.setItem("fontshop-cart", "[]"); localStorage.setItem("fontshop-book-cart", "[]"); });
+await page.goto(`${APP}/books`);
+await page.getByRole("link", { name: /더미 글자노트/ }).click();
+await page.getByRole("button", { name: "한 권 늘리기" }).click();
+await page.getByRole("button", { name: "장바구니 담기" }).click();
+await page.getByText("장바구니에 2권 있습니다").waitFor();
+await page.goto(`${APP}/fonts/dummy-gothic-regular`);
+await page.getByRole("button", { name: "장바구니 담기" }).click();
+await page.getByRole("link", { name: "장바구니 (2)" }).click();
+const fontBox = page.getByRole("region", { name: "폰트" });
+const bookBox = page.getByRole("region", { name: "책" });
+await fontBox.getByRole("link", { name: "폰트 결제하기" }).waitFor();
+await fontBox.locator(".cart-total", { hasText: "33,000원" }).waitFor();
+await bookBox.locator(".cart-total", { hasText: "21,000원" }).waitFor();
+await bookBox.getByRole("button", { name: /한 권 늘리기/ }).click();
+await bookBox.locator(".cart-total", { hasText: "30,000원" }).waitFor();
+if (process.env.SHOTS) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: `${process.env.SHOTS}/cart.png`, fullPage: true });
+}
+await setStock("dummy-book-note", 2);
+await page.reload();
+await bookBox.getByText("지금은 2권까지 살 수 있습니다").waitFor();
+assert.equal(await bookBox.getByRole("link", { name: "책 결제하기" }).count(), 0, "재고보다 많으면 결제 버튼 없음");
+await bookBox.getByRole("button", { name: /한 권 줄이기/ }).click();
+step("장바구니가 폰트 칸(33,000원)과 책 칸(배송비 포함 21,000원)으로 나뉘고, 재고보다 많으면 책 결제만 막힘");
+
+await bookBox.getByRole("link", { name: "책 결제하기" }).click();
+await page.waitForURL(`${APP}/checkout/book`);
+for (const [k, v] of Object.entries({ ...SHIPPING, postcode: "123" })) await page.fill(`#${k}`, v);
+const payButton = page.getByRole("button", { name: /21,000원 결제하기/ });
+await payButton.click();
+assert.equal(await page.evaluate(() => window.__pay), undefined, "우편번호가 틀리면 결제창을 열지 않는다");
+await page.fill("#postcode", SHIPPING.postcode);
+if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/book-checkout.png`, fullPage: true });
+await payButton.click();
+await page.waitForFunction(() => window.__pay);
+const asked = await page.evaluate(() => window.__pay);
+assert.deepEqual([asked.amount.value, asked.taxFreeAmount, asked.customerName], [21000, undefined, "홍길동"]);
+await page.goto(`${APP}/checkout/success?paymentKey=tgen_c${Date.now()}&orderId=${asked.orderId}&amount=21000`);
+await page.getByText("책을 포장해서 보내 드립니다").waitFor();
+d = await row(asked.orderId);
+assert.deepEqual([d.status, d.order_shipping.address1, d.order_items[0].quantity], ["PAID", SHIPPING.address1, 2]);
+await page.goto(`${APP}/cart`);
+await fontBox.getByRole("link", { name: "폰트 결제하기" }).waitFor();
+assert.equal(await bookBox.count(), 0, "책 칸만 비워지고 폰트 칸은 남는다");
+await page.goto(`${APP}/books/dummy-book-note`);
+await page.getByText("품절").waitFor();
+await setStock("dummy-book-note", 5);
+step("책 결제 화면: 배송지 확인 → 결제 → 책 칸만 비워지고 폰트는 남음, 다 팔리면 품절 표시");
+
+// 면세 책이 있으면 결제창에 면세 금액을 넘긴다
+await page.evaluate(() => localStorage.setItem("fontshop-book-cart", JSON.stringify([{ slug: "dummy-book-type", quantity: 1 }])));
+await page.goto(`${APP}/checkout/book`);
+for (const [k, v] of Object.entries(SHIPPING)) await page.fill(`#${k}`, v);
+await page.getByRole("button", { name: /21,000원 결제하기/ }).click();
+await page.waitForFunction(() => window.__pay);
+assert.equal(await page.evaluate(() => window.__pay.taxFreeAmount), 18000);
+// 폰트 결제 화면도 같은 방식으로 결제창까지 간다
+await page.goto(`${APP}/checkout`);
+await page.fill("#licensee", "홍길동");
+for (const box of await page.locator('.card input[type="checkbox"]').all()) await box.check();
+await page.getByRole("button", { name: /33,000원 결제하기/ }).click();
+await page.waitForFunction(() => window.__pay);
+assert.deepEqual(await page.evaluate(() => [window.__pay.amount.value, window.__pay.taxFreeAmount ?? null]), [33000, null]);
+step("결제창에 넘기는 값: 책은 면세 금액 18,000원 포함, 폰트는 면세 금액 없음");
+
+// 14. 전액 취소 웹훅 → 다운로드 막힘
 await fetch(`${MOCK}/__mock/cancel/${key}`, { method: "POST" });
 r = await fetch(`${APP}/api/webhooks/toss`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ eventType: "PAYMENT_STATUS_CHANGED", data: { paymentKey: key } }) });
 assert.equal(r.status, 200);

@@ -19,6 +19,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <Link href="/" className="logo">Font Shop</Link>
             <nav>
               <Link href="/">폰트</Link>
+              <Link href="/books">책</Link>
               <CartLink />
               {user ? (
                 <>
