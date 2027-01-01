@@ -122,21 +122,9 @@ export async function fulfillOrder(order: Order): Promise<"done" | "already" | "
     const zipBytes = await readFile(zipPath);
     await storeFile(order.order_no, null, zipPath, `FontShop-order-${order.order_no}.zip`, "zip", sha256(zipBytes), zipBytes.length);
 
-    const { token, expiresAt } = await createDownloadLink(order.order_no);
+    // 링크를 만들기 전에 완성 표시를 한다. 메일이 실패해도 구매내역에서 받을 수 있다
     await db.from("orders").update({ fulfilled_at: new Date().toISOString() }).eq("order_no", order.order_no);
-
-    const mail = deliveryMail({
-      orderNo: order.order_no,
-      orderName: order.order_name,
-      amount: order.amount,
-      licensee,
-      link: `${siteUrl()}/download/${token}`,
-      expiresAt,
-      maxUses: LINK_MAX_USES,
-      accountUrl: `${siteUrl()}/account`,
-    });
-    const sent = await sendMail({ to: order.customer_email, orderNo: order.order_no, ...mail });
-    await logEvent(order.order_no, `mail_${sent.status}`, sent.error);
+    await mailDownloadLink(order, licensee);
     return "done";
   } catch (e) {
     // 다시 시도할 수 있게 잠금을 푼다 (관리자 화면의 "다시 발급" 또는 웹훅 재수신)
@@ -147,6 +135,45 @@ export async function fulfillOrder(order: Order): Promise<"done" | "already" | "
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
+}
+
+/** 새 다운로드 링크를 만들어 구매자에게 보낸다. */
+async function mailDownloadLink(order: Order, licensee: string) {
+  const { token, expiresAt } = await createDownloadLink(order.order_no);
+  const mail = deliveryMail({
+    orderNo: order.order_no,
+    orderName: order.order_name,
+    amount: order.amount,
+    licensee,
+    link: `${siteUrl()}/download/${token}`,
+    expiresAt,
+    maxUses: LINK_MAX_USES,
+    accountUrl: `${siteUrl()}/account`,
+  });
+  const sent = await sendMail({ to: order.customer_email, orderNo: order.order_no, ...mail });
+  await logEvent(order.order_no, `mail_${sent.status}`, sent.error);
+  return sent.status;
+}
+
+const STUCK_MS = 10 * 60_000; // 파일 만들기가 이보다 오래 걸리면 중간에 멈춘 것으로 본다
+
+/** 관리자가 다시 보낼 때. 파일이 없으면 만들고, 있으면 예전 링크를 막고 새 링크를 보낸다. */
+export async function resendDownload(order: Order): Promise<"sent" | "busy" | "failed" | "not_allowed"> {
+  const db = supabaseAdmin();
+  if (order.kind !== "font" || order.status !== "PAID" || !order.licensee_name) return "not_allowed";
+  if (!order.fulfilled_at) {
+    await db.from("orders").update({ fulfill_started_at: null }).eq("order_no", order.order_no).is("fulfilled_at", null)
+      .lt("fulfill_started_at", new Date(Date.now() - STUCK_MS).toISOString());
+    const made = await fulfillOrder(order);
+    if (made === "already") return "busy";
+    if (made !== "done") return "failed";
+    const { data } = await db.from("emails").select("status").eq("order_no", order.order_no).order("id", { ascending: false }).limit(1).maybeSingle();
+    return data?.status === "failed" ? "failed" : "sent";
+  }
+  const now = new Date().toISOString();
+  const { error } = await db.from("download_links").update({ expires_at: now }).eq("order_no", order.order_no).gt("expires_at", now);
+  if (error) throw new Error(`download_links: ${error.message}`);
+  return (await mailDownloadLink(order, order.licensee_name)) === "failed" ? "failed" : "sent";
 }
 
 export async function createDownloadLink(orderNo: number) {

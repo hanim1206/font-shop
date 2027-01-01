@@ -26,7 +26,7 @@ h2 { font-size: 18px; margin: 32px 0 12px; }
 .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .toolbar input[type="text"] { flex: 1; min-width: 200px; }
 label { display: block; margin: 14px 0 6px; font-size: 14px; font-weight: 600; }
-input[type="text"], input[type="email"], input[type="password"], select {
+input[type="text"], input[type="email"], input[type="password"], select, textarea {
   width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 16px; background: var(--bg); color: var(--fg);
 }
 input[type="range"] { width: 160px; }
@@ -89,3 +89,6 @@ input[type="file"] { width: 100%; margin-bottom: 12px; font-size: 14px; }
 .leak-result { margin-top: 20px; }
 .leak-result h2 { margin-top: 0; }
 .leak-result dl.kv { grid-template-columns: 80px 1fr; overflow-wrap: anywhere; }
+.action-form { margin: 12px 0; }
+.action-form > button { margin-top: 12px; }
+textarea { font-family: inherit; resize: vertical; }

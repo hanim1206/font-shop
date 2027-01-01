@@ -59,6 +59,7 @@ export type OrderItem = {
   unit_price: number;
   quantity: number;
   tax_free: boolean;
+  refunded_quantity: number;
 };
 
 type NewOrderBase = Pick<Order, "order_id" | "user_id" | "order_name" | "amount" | "tax_free_amount" | "shipping_fee" | "customer_email">;
@@ -177,6 +178,15 @@ export async function transition(
 
 export async function logEvent(orderNo: number, event: string, detail?: string) {
   await db().from("order_events").insert({ order_no: orderNo, event, detail: detail ?? null });
+}
+
+/** 관리자 주문 상세에 필요한 나머지 기록 */
+export async function getOrderDetail(orderNo: number) {
+  const { data, error } = await db().from("orders")
+    .select("order_items(id, item_name, unit_price, quantity, refunded_quantity), order_shipping(*), refunds(id, amount, reason, canceled_at), order_events(id, event, detail, at)")
+    .eq("order_no", orderNo).order("at", { referencedTable: "order_events" }).order("canceled_at", { referencedTable: "refunds" }).single();
+  if (error) throw new Error(`getOrderDetail: ${error.message}`);
+  return data;
 }
 
 export async function listAllOrders(limit = 200) {

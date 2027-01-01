@@ -143,14 +143,14 @@ isOneToOne: false
                   ]
                 },"order_items": {
                   Row: {
-                    "created_at": string,"font_id": string | null,"id": string,"item_name": string,"license_type": string | null,"order_no": number,"product_slug": string,"quantity": number,"tax_free": boolean,"unit_price": number
+                    "created_at": string,"font_id": string | null,"id": string,"item_name": string,"license_type": string | null,"order_no": number,"product_slug": string,"quantity": number,"refunded_quantity": number,"restocked_quantity": number,"tax_free": boolean,"unit_price": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"font_id"?: string | null,"id"?: string,"item_name": string,"license_type"?: string | null,"order_no": number,"product_slug": string,"quantity"?: number,"tax_free"?: boolean,"unit_price": number
+                    "created_at"?: string,"font_id"?: string | null,"id"?: string,"item_name": string,"license_type"?: string | null,"order_no": number,"product_slug": string,"quantity"?: number,"refunded_quantity"?: number,"restocked_quantity"?: number,"tax_free"?: boolean,"unit_price": number
                   }
                   Update: {
-                    "created_at"?: string,"font_id"?: string | null,"id"?: string,"item_name"?: string,"license_type"?: string | null,"order_no"?: number,"product_slug"?: string,"quantity"?: number,"tax_free"?: boolean,"unit_price"?: number
+                    "created_at"?: string,"font_id"?: string | null,"id"?: string,"item_name"?: string,"license_type"?: string | null,"order_no"?: number,"product_slug"?: string,"quantity"?: number,"refunded_quantity"?: number,"restocked_quantity"?: number,"tax_free"?: boolean,"unit_price"?: number
                   }
                   Relationships: [
                     {
@@ -223,6 +223,26 @@ isOneToOne: true
                   Relationships: [
                     
                   ]
+                },"refund_requests": {
+                  Row: {
+                    "amount": number,"created_at": string,"deduction": number,"error": string | null,"finished_at": string | null,"id": string,"include_shipping": boolean,"items": NonNullable<Json>,"order_no": number,"reason": string,"requested_by": string,"restock": boolean,"status": string,"tax_free_amount": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"created_at"?: string,"deduction"?: number,"error"?: string | null,"finished_at"?: string | null,"id"?: string,"include_shipping"?: boolean,"items"?: NonNullable<Json>,"order_no": number,"reason": string,"requested_by": string,"restock"?: boolean,"status"?: string,"tax_free_amount"?: number
+                  }
+                  Update: {
+                    "amount"?: number,"created_at"?: string,"deduction"?: number,"error"?: string | null,"finished_at"?: string | null,"id"?: string,"include_shipping"?: boolean,"items"?: NonNullable<Json>,"order_no"?: number,"reason"?: string,"requested_by"?: string,"restock"?: boolean,"status"?: string,"tax_free_amount"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "refund_requests_order_no_fkey"
+      columns: ["order_no"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["order_no"]
+    }
+                  ]
                 },"refunds": {
                   Row: {
                     "amount": number,"canceled_at": string,"created_at": string,"id": string,"order_no": number,"reason": string | null,"tax_free_amount": number,"transaction_key": string
@@ -249,7 +269,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "release_stock":
+            "finish_refund":
+{ Args: { "p_id": string }; Returns: boolean
+                           },
+"release_stock":
 { Args: { "p_order_no": number }; Returns: boolean
                            },
 "reserve_stock":

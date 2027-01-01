@@ -17,6 +17,8 @@
 | 메일 링크 | `/download/[token]` | 7일·5회. 열어 보기만 해서는 횟수가 줄지 않음 (버튼 = POST) |
 | 라이선스 확인 | `/verify/[주문ID]` | 폰트 파일 name 테이블에 적힌 주소. 이름은 가려서 보여줌 |
 | 관리자 | `/admin/orders` | `ADMIN_EMAILS` 계정만. 주문·구매자·파일 해시·메일·다운로드·이력 |
+| 주문 상세 | `/admin/orders/[orderNo]` | 송장번호와 발송 처리, 전액·일부 환불, 다운로드 메일 다시 보내기 |
+| 상품 관리 | `/admin/products` | 이름·가격·재고·판매 여부 고치기, 새 책 추가. 새 폰트는 원본과 워터마크 설정이 필요해 DB 에서 추가 |
 | 유출 파일 검사 | `/admin/leak-check` | `ADMIN_EMAILS` 계정만. 발견한 폰트 파일을 올리면 숨은 주문번호로 산 사람·라이선스·다운로드 기록을 찾음 |
 
 ## 흐름
@@ -25,7 +27,7 @@
 상세페이지 ── GET /api/preview?font=&text=  → 입력한 글자만 담은 woff2 (수 KB)
    │
 결제 페이지 (로그인) ── POST /api/orders     items=[{slug, license}] → 금액은 서버 카탈로그로 합산, order_items 저장, 동의 시각 저장, 메일 = 가입 이메일
-   │  토스 결제창 requestPayment() (토스페이 직행)
+   │  토스 결제창 requestPayment() (카드·간편결제 통합결제창 또는 토스페이 직행)
    ▼
 /checkout/success ── POST /api/payments/confirm
    │  ① 본인 주문인지  ② 저장 금액 = amount  ③ READY→CONFIRMING 잠금  ④ 토스 승인 API  ⑤ 응답 재확인 → PAID
@@ -46,8 +48,11 @@ POST /api/webhooks/toss  본문을 믿지 않고 paymentKey 로 재조회. DONE(
 - 상품, 가격, 재고는 DB `products` 표에 있다. 로컬에는 `supabase/seed.sql` 이 가짜 폰트 2개와 가짜 책 2개를 넣는다.
 - 폰트와 책은 따로 결제한다. 주문마다 `orders.kind`(`font` 또는 `book`)가 하나이고, 한 주문에 섞으면 거절한다.
 - 책 주문에는 배송지(`order_shipping`), 수량, 면세 금액(`tax_free_amount`)이 있고 워터마크 파일은 만들지 않는다.
-- 재고는 결제 승인 직전에 줄인다(`reserve_stock`). 승인이 실패하거나 보내기 전에 전액 취소되면 되돌린다(`release_stock`). 일부만 환불할 때는 어느 책인지 토스가 알려 주지 않으므로 재고를 직접 맞춘다.
+- 재고는 결제 승인 직전에 줄인다(`reserve_stock`). 승인이 실패하거나 보내기 전에 전액 취소되면 되돌린다(`release_stock`). 토스 상점관리자에서 일부만 취소하면 어느 책인지 알 수 없어 재고를 직접 맞춰야 하므로, 일부 환불은 관리자 화면에서 한다.
 - 일부만 취소하면 주문은 `PAID` 로 남고 `refunds` 와 `refunded_amount` 에 기록한다. 전액 취소일 때만 `CANCELED` 가 되어 다운로드가 막힌다.
+- 관리자 환불(`lib/admin/refunds.ts`)은 `refund_requests` 에 먼저 적고 그 id 를 토스 `Idempotency-Key` 로 보낸다. 응답을 못 받으면 `pending` 으로 남고, "결과 다시 확인"이 같은 키로 다시 보내므로 두 번 환불되지 않는다 (토스가 키를 기억하는 15일 안에서).
+- 반품 배송비를 빼고 환불할 때의 면세 금액 계산(`lib/refund.ts`)은 세무사 확인 전의 임시 규칙이다.
+- 기능은 `lib/`(관리자는 `lib/admin/`)에, 화면은 `app/` 에 둔다. 디자인을 바꿀 때는 `app/` 의 tsx 와 `globals.css` 만 고친다.
 - 배송비 3,000원(`SHIPPING_FEE`)과 책의 면세 여부는 임시 값이다.
 
 ## 보안 포인트
@@ -105,7 +110,7 @@ node scripts/e2e.mjs                                            # Playwright 로
 ```
 
 `supabase db reset` 을 하면 주문번호가 처음부터 다시 시작하므로 Mailpit 의 예전 메일도 지운다 (`curl -X DELETE http://127.0.0.1:54324/api/v1/messages`).
-2027-01-01 에는 책 주문, 부분 취소, 동시 결제, 나뉜 장바구니와 책 결제 화면, 미리보기 한도와 유출 파일 검사를 더한 32개가 모두 통과했다.
+2027-01-01 에는 책 주문, 부분 취소, 동시 결제, 나뉜 장바구니와 책 결제 화면, 미리보기 한도, 유출 파일 검사, 관리자 상품·배송·환불을 더한 37개가 모두 통과했다.
 
 2026-11-02 결과 (모두 통과):
 

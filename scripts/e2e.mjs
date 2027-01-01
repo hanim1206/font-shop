@@ -400,6 +400,172 @@ assert.equal(await stockOf("dummy-book-note"), 1);
 await setStock("dummy-book-note", 5);
 step("마지막 한 권을 둘이 동시에 결제 → 한 사람만 승인, 승인 실패 시 재고 복구");
 
+// 12-1. 관리자: 상품 고치기, 새 책
+await ap.goto(`${APP}/admin/products`);
+await ap.getByRole("link", { name: "더미 글자노트" }).click();
+if (process.env.SHOTS) {
+  await ap.setViewportSize({ width: 390, height: 844 });
+  await ap.screenshot({ path: `${process.env.SHOTS}/admin-product.png`, fullPage: true });
+  await ap.setViewportSize({ width: 1280, height: 720 });
+}
+await ap.locator("#price").fill("9,500");
+await ap.locator("#stock").fill("7");
+await ap.getByRole("button", { name: "저장하기" }).click();
+await ap.getByText("저장했어요.").waitFor();
+let pr2 = (await rest("products?slug=eq.dummy-book-note"))[0];
+assert.deepEqual([pr2.price, pr2.stock], [9500, 7]);
+// 화면을 열어 둔 사이 한 권이 팔리면 덮어쓰지 않는다
+await rest("products?slug=eq.dummy-book-note", { method: "PATCH", body: JSON.stringify({ stock: 6, updated_at: new Date().toISOString() }) });
+await ap.locator("#stock").fill("20");
+await ap.getByRole("button", { name: "저장하기" }).click();
+await ap.getByText("그 사이 책이 팔렸거나").waitFor();
+assert.equal(await stockOf("dummy-book-note"), 6);
+await ap.reload();
+await ap.locator("#price").fill("9000");
+await ap.locator("#stock").fill("-1");
+await ap.getByRole("button", { name: "저장하기" }).click();
+await ap.getByText("재고는 0 이상의 숫자로").waitFor();
+await ap.locator("#stock").fill("5");
+await ap.getByRole("button", { name: "저장하기" }).click();
+await ap.getByText("저장했어요.").waitFor();
+const newSlug = `new-book-${Date.now()}`;
+await ap.goto(`${APP}/admin/products/new`);
+await ap.locator("#slug").fill(newSlug);
+await ap.locator("#name").fill("새로 넣은 책");
+await ap.locator("#price").fill("12000");
+await ap.locator("#stock").fill("3");
+await ap.getByRole("button", { name: "추가하기" }).click();
+await ap.waitForURL(`${APP}/admin/products`);
+assert.equal((await fetch(`${APP}/books/${newSlug}`)).status, 404, "판매 중을 켜기 전에는 안 보인다");
+await ap.goto(`${APP}/admin/products/${newSlug}`);
+await ap.getByLabel("판매 중").check();
+await ap.getByRole("button", { name: "저장하기" }).click();
+await ap.getByText("저장했어요.").waitFor();
+assert.equal((await fetch(`${APP}/books/${newSlug}`)).status, 200);
+await rest(`products?slug=eq.${newSlug}`, { method: "DELETE" });
+step("관리자 상품: 가격·재고 고치기, 그 사이 팔린 재고는 안 덮어씀, 새 책 추가 후 판매 켜기");
+
+// 12-2. 관리자: 발송 → 일부 환불 → 나머지 환불
+await setStock("dummy-book-type", 20);
+const buy = async (items) => {
+  const x = (await bookOrder(page, items)).body;
+  const k = `tgen_r${Date.now()}`;
+  assert.equal((await confirm(page, k, x)).status, 200);
+  return { ...x, key: k, no: (await row(x.orderId)).order_no };
+};
+const mails = async (no) => (await rest(`emails?order_no=eq.${no}&select=subject,status`));
+const g = await buy(BOOKS);
+assert.deepEqual([await stockOf("dummy-book-type"), await stockOf("dummy-book-note")], [18, 4]);
+await ap.goto(`${APP}/admin/orders/${g.no}`);
+await ap.getByText("서울 중구 세종대로 110").waitFor();
+await ap.locator("#courier").fill("우체국택배");
+await ap.locator("#tracking").fill("1234-5678-9012");
+await ap.getByRole("button", { name: "발송 처리하기" }).click();
+await ap.getByText("발송 처리하고 구매자에게 메일을 보냈어요.").waitFor();
+d = await row(g.orderId);
+assert.deepEqual([d.order_shipping.status, d.order_shipping.tracking_no], ["shipped", "123456789012"]);
+assert.deepEqual((await mails(g.no)).map((m) => m.status), ["sent"]);
+await page.goto(`${APP}/account`);
+await page.getByText("발송함 · 우체국택배 123456789012").waitFor();
+await ap.locator("#tracking").fill("123456789013");
+await ap.getByRole("button", { name: "송장번호 고치기" }).click();
+await ap.getByText("송장번호를 고쳤어요.").waitFor();
+assert.equal((await mails(g.no)).length, 1, "송장을 고칠 때는 메일을 다시 보내지 않는다");
+step("관리자 배송: 송장번호 넣고 발송 처리 → 구매자에게 메일 1통, 구매내역에 표시, 송장 고치기");
+
+const refundBox = ap.getByRole("region", { name: "환불" });
+await refundBox.getByLabel("일부만").check();
+await refundBox.getByLabel(/더미 글자책/).selectOption("1");
+await refundBox.locator("#deduction").fill("3000");
+await refundBox.getByLabel("돌려받은 책을 판매 재고에 다시 넣기").check();
+await refundBox.locator("#reason").fill("단순 변심 반품");
+if (process.env.SHOTS) {
+  await ap.setViewportSize({ width: 390, height: 844 });
+  await ap.screenshot({ path: `${process.env.SHOTS}/admin-order.png`, fullPage: true });
+  await ap.setViewportSize({ width: 1280, height: 720 });
+}
+const refundBtn = refundBox.getByRole("button", { name: /환불하기/ });
+assert.equal(await refundBtn.innerText(), "15,000원 환불하기");
+await refundBtn.click();
+assert.equal((await rest(`refund_requests?order_no=eq.${g.no}`)).length, 0, "확인란을 체크하지 않으면 보내지 않는다");
+await refundBox.getByLabel("환불하면 되돌릴 수 없어요").check();
+await refundBtn.click();
+await ap.getByText("15,000원을 환불했어요.").waitFor();
+await webhook(g.key); // 토스가 보내는 웹훅이 겹쳐도 한 번만
+d = await row(g.orderId);
+assert.deepEqual([d.status, d.refunded_amount, d.refunds.length, d.refunds[0].tax_free_amount], ["PAID", 15000, 1, 15000]);
+assert.deepEqual(d.order_items.map((i) => [i.product_slug, i.refunded_quantity]).sort(), [["dummy-book-note", 0], ["dummy-book-type", 1]]);
+assert.deepEqual([await stockOf("dummy-book-type"), await stockOf("dummy-book-note")], [19, 4]);
+assert.equal(await refundBox.getByLabel("환불하면 되돌릴 수 없어요").isChecked(), false);
+// 나머지 환불: 재고에 넣지 않음
+await refundBox.getByLabel("남은 금액 모두").check();
+await refundBox.getByLabel("돌려받은 책을 판매 재고에 다시 넣기").uncheck();
+await refundBox.getByLabel("환불하면 되돌릴 수 없어요").check();
+assert.equal(await refundBtn.innerText(), "33,000원 환불하기");
+await refundBtn.click();
+await ap.locator(".badge.CANCELED").waitFor();
+await webhook(g.key);
+d = await row(g.orderId);
+assert.deepEqual([d.status, d.refunded_amount, d.refunds.reduce((s, x) => s + x.tax_free_amount, 0)], ["CANCELED", 48000, 36000]);
+assert.deepEqual([await stockOf("dummy-book-type"), await stockOf("dummy-book-note")], [19, 4]);
+step("관리자 환불: 보낸 책 1권만 반품 배송비 3,000원 빼고 환불 → 나머지 전액, 면세 금액·재고·웹훅 중복 맞음");
+
+// 토스의 답을 못 받은 환불: 다시 확인하면 한 번만 환불된다. 보내기 전 책은 재고로 돌아온다
+const h = await buy(BOOKS);
+assert.deepEqual([await stockOf("dummy-book-type"), await stockOf("dummy-book-note")], [17, 3]);
+await ap.goto(`${APP}/admin/orders/${h.no}`);
+await refundBox.getByLabel("일부만").check();
+await refundBox.getByLabel(/더미 글자책/).selectOption("1");
+await refundBox.locator("#reason").fill("품절 __drop");
+await refundBox.getByLabel("환불하면 되돌릴 수 없어요").check();
+await refundBtn.click();
+await ap.getByText("환불이 끝났는지 아직 확인하지 못했어요").waitFor();
+assert.equal((await row(h.orderId)).refunded_amount, 0);
+await ap.getByRole("button", { name: "결과 다시 확인" }).click();
+await refundBtn.waitFor();
+d = await row(h.orderId);
+assert.deepEqual([d.status, d.refunded_amount, d.refunds.length], ["PAID", 18000, 1]);
+assert.equal(await stockOf("dummy-book-type"), 18);
+// 두 창에서 동시에 전액 환불을 눌러도 한 번만
+const ap2 = await adminCtx.newPage();
+await ap2.goto(`${APP}/admin/orders/${h.no}`);
+await ap.reload();
+for (const w of [ap, ap2]) {
+  await w.locator("#reason").fill("재고 없음");
+  await w.getByLabel("환불하면 되돌릴 수 없어요").check();
+}
+await Promise.all([ap, ap2].map((w) => w.getByRole("button", { name: /환불하기/ }).click()));
+await Promise.all([ap, ap2].map((w) => w.waitForFunction(() => document.querySelector(".badge.CANCELED") || document.querySelector('[aria-label="환불"] [role="status"] p'))));
+d = await row(h.orderId);
+assert.deepEqual([d.status, d.refunded_amount, d.refunds.length], ["CANCELED", 48000, 2]);
+assert.deepEqual([await stockOf("dummy-book-type"), await stockOf("dummy-book-note")], [19, 4]);
+await ap2.close();
+step("관리자 환불: 토스 응답이 끊겨도 다시 확인하면 한 번만, 두 창에서 눌러도 한 번만, 안 보낸 책은 재고로");
+
+// 12-3. 다운로드 메일 다시 보내기: 예전 링크는 막히고 새 링크가 온다
+await ap.goto(`${APP}/admin/orders/${orderNo}`);
+await ap.getByRole("button", { name: "다운로드 메일 다시 보내기" }).click();
+await ap.getByText("새 다운로드 링크를 보냈어요").waitFor();
+assert.equal((await mails(orderNo)).length, 2);
+const links = await rest(`download_links?order_no=eq.${orderNo}&select=expires_at`);
+assert.deepEqual([links.length, links.filter((l) => new Date(l.expires_at) > new Date()).length], [2, 1]);
+assert.ok(await ap.getByText(/구매자가 이미 \d+번 내려받았어요/).isVisible());
+// 일반 회원은 화면도 동작도 못 쓴다
+for (const u of ["products", "products/new", "products/dummy-book-note", `orders/${orderNo}`]) assert.equal((await other.page.goto(`${APP}/admin/${u}`)).status(), 404, u);
+const actionReq = ap.waitForRequest((q) => q.method() === "POST" && Boolean(q.headers()["next-action"]));
+await ap.getByRole("button", { name: "다운로드 메일 다시 보내기" }).click();
+const stolen = await actionReq;
+await ap.getByText("새 다운로드 링크를 보냈어요").waitFor();
+const before = (await mails(orderNo)).length;
+const replayAs = (c) => c.request.post(stolen.url(), { headers: { "next-action": stolen.headers()["next-action"], "content-type": stolen.headers()["content-type"], accept: "text/x-component", origin: APP }, data: stolen.postDataBuffer() });
+const replay = await replayAs(other.ctx);
+assert.ok(replay.status() >= 400, `action ${replay.status()}`);
+assert.equal((await mails(orderNo)).length, before);
+assert.equal((await replayAs(adminCtx)).status(), 200);
+assert.equal((await mails(orderNo)).length, before + 1, "같은 요청을 관리자가 보내면 된다");
+await setStock("dummy-book-note", 5);
+step("관리자 다운로드 메일 다시 보내기: 예전 링크는 막힘, 일반 회원은 관리자 화면과 버튼 동작 모두 거절");
+
 // 13. 나뉜 장바구니와 책 결제 화면. 토스 SDK 는 결제창에 넘긴 값만 기록하는 가짜로 바꾼다
 await ctx.route("https://js.tosspayments.com/**", (route) =>
   route.fulfill({ contentType: "text/javascript", body: "window.TossPayments = () => ({ payment: () => ({ requestPayment: async (a) => { window.__pay = a; await new Promise(() => {}); } }) });" }));
@@ -441,6 +607,7 @@ if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/book-
 await payButton.click();
 await page.waitForFunction(() => window.__pay);
 const asked = await page.evaluate(() => window.__pay);
+assert.deepEqual(asked.card, { flowMode: "DEFAULT" }, "기본은 카드·간편결제 통합결제창");
 assert.deepEqual([asked.amount.value, asked.taxFreeAmount, asked.customerName], [21000, undefined, "홍길동"]);
 await page.goto(`${APP}/checkout/success?paymentKey=tgen_c${Date.now()}&orderId=${asked.orderId}&amount=21000`);
 await page.getByText("책을 포장해서 보내 드립니다").waitFor();

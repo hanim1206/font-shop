@@ -80,6 +80,11 @@ export function confirmPayment(input: { paymentKey: string; orderId: string; amo
   });
 }
 
+/** 결제 취소(환불). 같은 idempotencyKey 로 다시 보내면 토스가 처음 결과를 돌려준다 (15일 동안). */
+export function cancelPayment(paymentKey: string, input: { cancelReason: string; cancelAmount: number; taxFreeAmount?: number }, idempotencyKey: string) {
+  return call(`/v1/payments/${encodeURIComponent(paymentKey)}/cancel`, { method: "POST", body: JSON.stringify(input), idempotencyKey });
+}
+
 export function getPayment(paymentKey: string) {
   return call(`/v1/payments/${encodeURIComponent(paymentKey)}`, { method: "GET" });
 }

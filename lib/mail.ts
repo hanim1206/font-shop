@@ -81,3 +81,19 @@ export function deliveryMail(p: { orderNo: number; orderName: string; amount: nu
 폰트 파일에는 구매자 이름과 주문번호가 기록되어 있습니다. 다른 사람에게 파일을 넘기지 말아 주세요.</p></div>`;
   return { subject: `[Font Shop] 주문 #${p.orderNo} 폰트 다운로드 안내`, text, html };
 }
+
+export function shippedMail(p: { orderNo: number; orderName: string; recipient: string; courier: string; trackingNo: string; accountUrl: string }) {
+  const text = [
+    `${p.recipient} 님, 주문하신 책을 보냈습니다.`,
+    ``,
+    `주문 #${p.orderNo} · ${p.orderName}`,
+    `${p.courier} ${p.trackingNo}`,
+    ``,
+    `배송 상태는 내 구매내역에서도 볼 수 있습니다: ${p.accountUrl}`,
+  ].join("\n");
+  const html = `<div style="font-family:system-ui,sans-serif;line-height:1.6;color:#191f28">
+<p>${esc(p.recipient)} 님, 주문하신 책을 보냈습니다.</p>
+<p><strong>주문 #${p.orderNo}</strong><br>${esc(p.orderName)}<br>${esc(p.courier)} ${esc(p.trackingNo)}</p>
+<p style="color:#6b7684;font-size:13px">배송 상태는 <a href="${esc(p.accountUrl)}">내 구매내역</a>에서도 볼 수 있습니다.</p></div>`;
+  return { subject: `[Font Shop] 주문 #${p.orderNo} 책을 보냈습니다`, text, html };
+}

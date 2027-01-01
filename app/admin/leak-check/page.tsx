@@ -1,6 +1,4 @@
-import { notFound } from "next/navigation";
-import { isAdminEmail } from "@/lib/env";
-import { currentUser } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/admin/auth";
 import AdminNav from "../AdminNav";
 import LeakCheck from "./LeakCheck";
 
@@ -9,8 +7,7 @@ export const metadata = { title: "유출 파일 검사" };
 
 // 인터넷에서 발견한 폰트 파일을 올리면 숨은 주문번호로 누가 산 파일인지 찾는다. ADMIN_EMAILS 계정만.
 export default async function LeakCheckPage() {
-  const user = await currentUser();
-  if (!isAdminEmail(user?.email)) notFound();
+  await requireAdmin();
   return (
     <>
       <AdminNav />

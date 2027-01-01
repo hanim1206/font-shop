@@ -1,15 +1,14 @@
-import { notFound } from "next/navigation";
-import { isAdminEmail } from "@/lib/env";
+import Link from "next/link";
+import { requireAdmin } from "@/lib/admin/auth";
 import { listAllOrders } from "@/lib/orders";
 import AdminNav from "../AdminNav";
-import { currentUser } from "@/lib/supabase/server";
+import { eventLabel, ORDER_STATUS, SHIPPING_STATUS } from "../labels";
 
 export const dynamic = "force-dynamic";
 
 // 관리자 주문 조회. ADMIN_EMAILS 에 있는 계정으로 로그인해야 보인다.
 export default async function AdminOrders() {
-  const user = await currentUser();
-  if (!isAdminEmail(user?.email)) notFound();
+  await requireAdmin();
   const orders = await listAllOrders();
   const kst = (s: string | null) => (s ? new Date(s).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "-");
   return (
@@ -24,7 +23,7 @@ export default async function AdminOrders() {
           <tbody>
             {orders.map((o) => (
               <tr key={o.order_no}>
-                <td>#{o.order_no}<br /><span className="muted">{kst(o.created_at)}</span></td>
+                <td><Link href={`/admin/orders/${o.order_no}`}>#{o.order_no}</Link><br /><span className="muted">{kst(o.created_at)}</span></td>
                 <td>
                   {o.kind === "font" ? <>{o.licensee_name} <span className="muted">({o.licensee_type === "company" ? "회사·단체" : "개인"})</span></> : <>받는 사람 {o.order_shipping?.recipient}</>}
                   {o.biz_no && <><br /><span className="muted">사업자 {o.biz_no}</span></>}
@@ -36,13 +35,13 @@ export default async function AdminOrders() {
                   {o.shipping_fee > 0 && <div className="muted">배송비 {o.shipping_fee.toLocaleString("ko-KR")}원</div>}
                   <strong>{o.amount.toLocaleString("ko-KR")}원</strong> {o.method && <span className="muted">· {o.method}</span>}
                 </td>
-                <td><span className={`badge ${o.status}`}>{o.status}</span>{o.order_shipping && <><br /><span className="muted">배송 {o.order_shipping.status}</span></>}{o.refunded_amount > 0 && <><br /><span className="muted">환불 {o.refunded_amount.toLocaleString("ko-KR")}원</span></>}{o.failure && <><br /><span className="error">{o.failure.code}</span></>}</td>
+                <td><span className={`badge ${o.status}`}>{ORDER_STATUS[o.status]}</span>{o.order_shipping && <><br /><span className="muted">배송 {SHIPPING_STATUS[o.order_shipping.status]}</span></>}{o.refunded_amount > 0 && <><br /><span className="muted">환불 {o.refunded_amount.toLocaleString("ko-KR")}원</span></>}{o.failure && <><br /><span className="error">{o.failure.code}</span></>}</td>
                 <td>{o.order_files.map((f) => <div key={f.id}>{f.filename}<br /><span className="muted">sha256 {f.sha256.slice(0, 12)}…</span></div>)}</td>
                 <td className="muted">
                   {o.emails.map((e, i) => <div key={i}>메일 {e.status} → {e.to_email}</div>)}
                   {o.downloads.length > 0 && <div>다운로드 {o.downloads.length}회 (최근 {kst(o.downloads.map((d) => d.at).sort().at(-1)!)})</div>}
                 </td>
-                <td className="muted">{[...o.order_events].sort((a, b) => a.at.localeCompare(b.at)).map((h, i) => <div key={i}>{h.event}{h.detail && h.event !== "paid" ? ` · ${h.detail}` : ""}</div>)}</td>
+                <td className="muted">{[...o.order_events].sort((a, b) => a.at.localeCompare(b.at)).map((h, i) => <div key={i}>{eventLabel(h.event)}{h.detail && h.event !== "paid" ? ` · ${h.detail}` : ""}</div>)}</td>
               </tr>
             ))}
           </tbody>
