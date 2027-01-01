@@ -97,7 +97,7 @@ step("상세에서 Desktop·Web 골라 담기 → 장바구니 3개 126,000원 �
 
 await page.getByRole("link", { name: "결제하기" }).click();
 await page.waitForURL(`${APP}/checkout`);
-assert.ok(await page.getByText(buyerEmail).isVisible());
+await page.getByText(buyerEmail).waitFor(); // 주소가 바뀐 뒤 내용이 잠시 늦게 그려질 수 있다
 assert.equal(await page.locator("#domain").count(), 0, "Web 항목이 없으면 도메인 칸 없음");
 await page.check('input[name="holder"] >> nth=1');
 assert.equal(await page.locator("#bizNo").count(), 1);
