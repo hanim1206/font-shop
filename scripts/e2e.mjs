@@ -45,7 +45,7 @@ const api = (page, url, body) =>
 // 기본 주문: Regular Desktop + Bold Web (도메인 필요)
 const ITEMS = [{ slug: "dummy-gothic-regular", license: "desktop" }, { slug: "dummy-gothic-bold", license: "web" }];
 const order = (page, extra = {}) =>
-  api(page, "/api/orders", { items: ITEMS, licenseeName: "홍길동 스튜디오", licenseeType: "company", bizNo: "123-45-67890", webDomain: "https://www.Hong-Studio.kr/about", agreedWithdrawalWaiver: true, agreedEula: true, ...extra });
+  api(page, "/api/orders", { kind: "font", items: ITEMS, licenseeName: "홍길동 스튜디오", licenseeType: "company", bizNo: "123-45-67890", webDomain: "https://www.Hong-Studio.kr/about", agreedWithdrawalWaiver: true, agreedEula: true, ...extra });
 
 // 1. 가입
 const buyerEmail = `buyer-${Date.now()}@example.com`;
@@ -230,7 +230,101 @@ r = await (await other.page.goto(`${APP}/admin/orders`)).status();
 assert.equal(r, 404);
 step("관리자 주문 목록에 항목·라이선스·도메인·사업자번호·파일 해시·메일·다운로드 기록, 일반 회원은 404");
 
-// 9. 취소 웹훅 → 다운로드 막힘
+// DB 를 직접 들여다보고 시험용 재고를 맞춘다 (secret key, 로컬 전용)
+const rest = async (q, init = {}) => {
+  const res = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/${q}`, { ...init, headers: { apikey: env.SUPABASE_SECRET_KEY, "Content-Type": "application/json", Prefer: "return=representation", ...init.headers } });
+  assert.ok(res.ok, `${q}: ${res.status} ${await res.clone().text()}`);
+  return res.json();
+};
+const setStock = (slug, stock) => rest(`products?slug=eq.${slug}`, { method: "PATCH", body: JSON.stringify({ stock }) });
+const stockOf = async (slug) => (await rest(`products?slug=eq.${slug}&select=stock`))[0].stock;
+const row = async (orderId) => (await rest(`orders?order_id=eq.${orderId}&select=*,order_items(*),order_shipping(*),order_files(id),refunds(*)`))[0];
+const cancel = (k, amount) => fetch(`${MOCK}/__mock/cancel/${k}${amount ? `?amount=${amount}` : ""}`, { method: "POST" });
+const webhook = (k) => fetch(`${APP}/api/webhooks/toss`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ eventType: "PAYMENT_STATUS_CHANGED", data: { paymentKey: k } }) });
+const SHIPPING = { recipient: "홍길동", phone: "010-1234-5678", postcode: "04524", address1: "서울 중구 세종대로 110", address2: "1층" };
+const bookOrder = (p, items, shipping = SHIPPING) => api(p, "/api/orders", { kind: "book", items, shipping });
+const confirm = (p, k, x) => api(p, "/api/payments/confirm", { paymentKey: k, orderId: x.orderId, amount: x.amount });
+
+// 9. 폰트 주문의 일부 취소: 주문은 살아 있고 다운로드도 된다. 같은 웹훅이 두 번 와도 환불 기록은 한 줄
+await cancel(key, 10000);
+await webhook(key);
+await webhook(key);
+let d = await row(o.orderId);
+assert.deepEqual([d.kind, d.status, d.refunded_amount, d.refunds.length], ["font", "PAID", 10000, 1]);
+await page.goto(link);
+assert.ok(await page.getByText("4 / 5").isVisible());
+assert.equal(await page.getByText("취소된 주문입니다").count(), 0);
+await page.goto(`${APP}/account`);
+assert.ok(await page.getByText("일부 환불: 10,000원").isVisible());
+step("폰트 주문 10,000원 부분 취소 → 주문은 PAID 그대로, 다운로드 가능, 환불 기록 1줄");
+
+// 10. 책 주문: 폰트와 따로 저장된다
+await setStock("dummy-book-type", 20);
+await setStock("dummy-book-note", 5);
+const BOOKS = [{ slug: "dummy-book-type", quantity: 2 }, { slug: "dummy-book-note", quantity: 1 }];
+r = await bookOrder(page, [...BOOKS, { slug: "dummy-gothic-regular", quantity: 1 }]);
+assert.equal(r.body.error, "INVALID_ITEM", "책 주문에 폰트를 섞을 수 없다");
+r = await order(page, { items: [{ slug: "dummy-book-type", license: "desktop" }] });
+assert.equal(r.body.error, "INVALID_ITEM", "폰트 주문에 책을 섞을 수 없다");
+for (const q of [0, 1.5, "2", 100]) assert.equal((await bookOrder(page, [{ slug: "dummy-book-type", quantity: q }])).body.error, "INVALID_QUANTITY");
+r = await bookOrder(page, [{ slug: "dummy-book-note", quantity: 6 }]);
+assert.deepEqual([r.status, r.body.error], [409, "OUT_OF_STOCK"]);
+r = await bookOrder(page, BOOKS, { ...SHIPPING, postcode: "123" });
+assert.equal(r.body.error, "INVALID_SHIPPING");
+r = await bookOrder(page, BOOKS);
+assert.deepEqual([r.status, r.body.amount, r.body.taxFreeAmount], [200, 48000, 36000], "18,000×2 + 9,000 + 배송비 3,000, 면세 36,000");
+const b = r.body;
+const bkey = `tgen_b${Date.now()}`;
+await page.evaluate(() => localStorage.setItem("fontshop-cart", JSON.stringify([{ slug: "dummy-gothic-bold", license: "web" }])));
+await page.goto(`${APP}/checkout/success?paymentKey=${bkey}&orderId=${b.orderId}&amount=${b.amount}`);
+await page.getByText("책을 포장해서 보내 드립니다").waitFor();
+assert.match(await page.evaluate(() => localStorage.getItem("fontshop-cart")), /dummy-gothic-bold/, "책을 사도 폰트 장바구니는 남는다");
+d = await row(b.orderId);
+assert.deepEqual([d.kind, d.status, d.licensee_name, d.shipping_fee, d.order_files.length], ["book", "PAID", null, 3000, 0]);
+assert.deepEqual([d.order_shipping.recipient, d.order_shipping.phone, d.order_shipping.status], ["홍길동", "01012345678", "preparing"]);
+assert.deepEqual(d.order_items.map((i) => [i.quantity, i.license_type]).sort(), [[1, null], [2, null]]);
+assert.deepEqual([await stockOf("dummy-book-type"), await stockOf("dummy-book-note")], [18, 4]);
+step("책 주문은 배송지·수량·면세 금액과 함께 따로 저장, 재고 20→18·5→4, 폰트 파일은 안 만들어짐");
+
+r = await (await fetch(`${APP}/verify/${b.orderId}`)).text();
+assert.match(r, /확인되지 않는 라이선스/);
+const seenByOther = await other.page.evaluate(async () => (await fetch("/account")).text());
+assert.ok(!seenByOther.includes("더미 글자책"), "남의 책 주문은 안 보임");
+await ap.reload();
+await ap.locator("td", { hasText: "받는 사람 홍길동" }).first().waitFor();
+step("관리자 목록에 책 주문의 받는 사람·배송 상태 표시, 책 주문은 라이선스 확인에 나오지 않음");
+
+// 11. 책 한 권만 환불 → 나머지 주문은 그대로. 남은 금액까지 취소하면 재고로 돌아온다
+await cancel(bkey, 9000);
+await webhook(bkey);
+d = await row(b.orderId);
+assert.deepEqual([d.status, d.refunded_amount, d.refunds.length], ["PAID", 9000, 1]);
+await cancel(bkey);
+await webhook(bkey);
+await webhook(bkey);
+d = await row(b.orderId);
+assert.deepEqual([d.status, d.refunded_amount, d.refunds.length], ["CANCELED", 48000, 2]);
+assert.deepEqual([await stockOf("dummy-book-type"), await stockOf("dummy-book-note")], [20, 5]);
+step("책 9,000원만 환불하면 주문 유지, 나머지도 취소하면 CANCELED·재고 복구 (웹훅이 두 번 와도 한 번만)");
+
+// 12. 마지막 한 권을 두 사람이 동시에 결제
+await setStock("dummy-book-note", 1);
+const one = [{ slug: "dummy-book-note", quantity: 1 }];
+const [o1, o2] = [(await bookOrder(page, one)).body, (await bookOrder(other.page, one)).body];
+const both = await Promise.all([confirm(page, `tgen_x${Date.now()}`, o1), confirm(other.page, `tgen_y${Date.now()}`, o2)]);
+assert.deepEqual(both.map((x) => x.status).sort(), [200, 409]);
+assert.equal(both.find((x) => x.status === 409).body.error, "OUT_OF_STOCK");
+assert.equal(await stockOf("dummy-book-note"), 0);
+// 승인이 실패하면 잡아 둔 재고를 돌려준다
+await setStock("dummy-book-note", 1);
+const o3 = (await bookOrder(page, one)).body;
+r = await confirm(page, "bad_key", o3);
+assert.equal(r.status, 400);
+assert.equal(await stockOf("dummy-book-note"), 1);
+await setStock("dummy-book-note", 5);
+step("마지막 한 권을 둘이 동시에 결제 → 한 사람만 승인, 승인 실패 시 재고 복구");
+
+// 13. 전액 취소 웹훅 → 다운로드 막힘
 await fetch(`${MOCK}/__mock/cancel/${key}`, { method: "POST" });
 r = await fetch(`${APP}/api/webhooks/toss`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ eventType: "PAYMENT_STATUS_CHANGED", data: { paymentKey: key } }) });
 assert.equal(r.status, 200);

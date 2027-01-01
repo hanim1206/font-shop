@@ -1,8 +1,8 @@
 // successUrl 로 돌아온 paymentKey/orderId/amount 로 결제를 승인한다.
-// 1) 주인 확인  2) 저장 금액과 대조  3) READY → CONFIRMING 잠금  4) 토스 승인 API  5) PAID → 워터마크 파일·메일
+// 1) 주인 확인  2) 저장 금액과 대조  3) READY → CONFIRMING 잠금  4) 책이면 재고 잡기  5) 토스 승인 API  6) PAID → 폰트면 워터마크 파일·메일
 import { NextResponse } from "next/server";
 import { fulfillOrder } from "@/lib/fulfill";
-import { getOrder, transition, type Order } from "@/lib/orders";
+import { getOrder, releaseStock, reserveStock, transition, type Order } from "@/lib/orders";
 import { currentUser } from "@/lib/supabase/server";
 import { confirmPayment } from "@/lib/toss";
 
@@ -41,11 +41,18 @@ export async function POST(req: Request) {
   const locked = await transition(orderId, ["READY"], { status: "CONFIRMING", payment_key: paymentKey }, "confirm_started");
   if (!locked) return NextResponse.json({ error: "ORDER_NOT_CONFIRMABLE", status: order.status }, { status: 409 });
 
+  // 돈을 받기 전에 재고를 잡는다. 마지막 한 권을 둘이 동시에 사도 한 사람만 승인까지 간다.
+  if (order.kind === "book" && !(await reserveStock(order.order_no))) {
+    await transition(orderId, ["CONFIRMING"], { status: "FAILED", failure: { code: "OUT_OF_STOCK", message: "stock short at confirm" } }, "out_of_stock");
+    return NextResponse.json({ error: "OUT_OF_STOCK", message: "그 사이 품절됐습니다. 결제되지 않았습니다." }, { status: 409 });
+  }
+
   const result = await confirmPayment({ paymentKey, orderId, amount: order.amount });
   if (!result.ok) {
     // 네트워크 오류면 실제로는 승인됐을 수도 있다. CONFIRMING 으로 두고 웹훅이 정리하게 한다.
     if (result.error.code === "NETWORK_ERROR") return NextResponse.json({ error: "PENDING_VERIFICATION" }, { status: 502 });
     await transition(orderId, ["CONFIRMING"], { status: "FAILED", failure: result.error }, "confirm_failed", result.error.code);
+    await releaseStock(order.order_no);
     return NextResponse.json({ error: result.error.code, message: result.error.message }, { status: 400 });
   }
 
@@ -56,6 +63,7 @@ export async function POST(req: Request) {
       status: "FAILED",
       failure: { code: "CONFIRM_RESPONSE_MISMATCH", message: `${p.orderId} ${p.totalAmount} ${p.status}` },
     }, "confirm_mismatch");
+    await releaseStock(order.order_no);
     return NextResponse.json({ error: "CONFIRM_RESPONSE_MISMATCH" }, { status: 400 });
   }
 
@@ -74,6 +82,7 @@ export async function POST(req: Request) {
 function publicView(o: Order) {
   return {
     orderNo: o.order_no,
+    kind: o.kind,
     orderId: o.order_id,
     orderName: o.order_name,
     amount: o.amount,

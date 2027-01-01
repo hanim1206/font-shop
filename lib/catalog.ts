@@ -1,7 +1,9 @@
-// 상품과 가격의 단일 출처. 클라이언트가 보낸 금액은 믿지 않고 서버가 항상 여기서 다시 계산한다.
+// 상품 타입과 금액 계산. 상품과 가격은 DB products 표에 있고 lib/products.ts 가 읽는다.
+// 클라이언트가 보낸 금액은 믿지 않고 서버가 항상 여기서 다시 계산한다.
 // 라이선스는 2종: Desktop(설치용 OTF/TTF) · Web(웹폰트 WOFF/WOFF2, 도메인 1개). 웨이트 하나당 가격이 따로 있다.
 
-export type Product = {
+export type FontProduct = {
+  kind: "font";
   slug: string;
   family: string;
   style: string;
@@ -13,6 +15,19 @@ export type Product = {
   sample: string;
   description: string;
 };
+
+export type BookProduct = {
+  kind: "book";
+  slug: string;
+  name: string;
+  price: number;
+  taxFree: boolean;
+  stock: number;
+  description: string;
+};
+
+// 결제는 폰트와 책을 나눠서 한다. 주문 하나에는 한 종류만 담는다.
+export type OrderKind = "font" | "book";
 
 // 사이트 하단 사업자 정보 (전자상거래법상 표시 의무). 지금은 더미.
 export const SELLER = {
@@ -39,60 +54,76 @@ export const LICENSES: Record<LicenseType, { label: string; desc: string; format
 export const LICENSE_TYPES = Object.keys(LICENSES) as LicenseType[];
 export const isLicenseType = (v: unknown): v is LicenseType => typeof v === "string" && v in LICENSES;
 
-export const PRODUCTS: Product[] = [
-  {
-    slug: "dummy-gothic-regular",
-    family: "하님 더미고딕",
-    style: "Regular",
-    weight: 400,
-    fontId: "HanimDummyGothic-Regular-1.000",
-    masterFile: "HanimDummyGothic-Regular-1.000.ttf",
-    downloadName: "HanimDummyGothic-Regular.ttf",
-    prices: { desktop: 33000, web: 55000 },
-    sample: "다람쥐 헌 쳇바퀴에 타고파",
-    description: "테스트용 더미 폰트입니다. 본문용 고딕 Regular.",
-  },
-  {
-    slug: "dummy-gothic-bold",
-    family: "하님 더미고딕",
-    style: "Bold",
-    weight: 700,
-    fontId: "HanimDummyGothic-Bold-1.000",
-    masterFile: "HanimDummyGothic-Bold-1.000.ttf",
-    downloadName: "HanimDummyGothic-Bold.ttf",
-    prices: { desktop: 38000, web: 63000 },
-    sample: "다람쥐 헌 쳇바퀴에 타고파",
-    description: "테스트용 더미 폰트입니다. 제목용 고딕 Bold.",
-  },
-];
-
-export function findProduct(slug: string): Product | undefined {
-  return PRODUCTS.find((p) => p.slug === slug);
-}
-
-export const itemNameOf = (p: Product, license: LicenseType) => `${p.family} ${p.style} · ${LICENSES[license].label}`;
+export const itemNameOf = (p: FontProduct, license: LicenseType) => `${p.family} ${p.style} · ${LICENSES[license].label}`;
 
 export const MAX_CART_ITEMS = 10; // 결제 후 항목마다 워터마크를 넣으므로(항목당 수 초) 한 주문의 상한
 
 export type CartItem = { slug: string; license: LicenseType };
-export type PricedItem = CartItem & { product: Product; name: string; price: number };
 
-/** 장바구니를 서버 카탈로그로 다시 계산한다. 잘못된 항목·중복·상한 초과면 error. */
-export function priceCart(raw: unknown): { items: PricedItem[]; total: number } | { error: string } {
+/** order_items 에 저장할 항목. 책은 fontId 와 license 가 없다. */
+export type PricedItem = {
+  slug: string;
+  fontId: string | null;
+  license: LicenseType | null;
+  name: string;
+  price: number;
+  quantity: number;
+  taxFree: boolean;
+};
+export type PricedCart = { items: PricedItem[]; shippingFee: number; taxFreeAmount: number; total: number };
+
+/** 폰트 장바구니를 서버 상품표로 다시 계산한다. 잘못된 항목·중복·상한 초과면 error. */
+export function priceFontCart(raw: unknown, products: FontProduct[]): PricedCart | { error: string } {
   if (!Array.isArray(raw) || raw.length === 0) return { error: "EMPTY_CART" };
   if (raw.length > MAX_CART_ITEMS) return { error: "TOO_MANY_ITEMS" };
   const seen = new Set<string>();
   const items: PricedItem[] = [];
   for (const r of raw) {
-    const product = findProduct(String(r?.slug));
+    const product = products.find((p) => p.slug === r?.slug);
     const license: unknown = r?.license;
     if (!product || !isLicenseType(license)) return { error: "INVALID_ITEM" };
     const key = `${product.slug}:${license}`;
     if (seen.has(key)) return { error: "DUPLICATE_ITEM" };
     seen.add(key);
-    items.push({ slug: product.slug, license, product, name: itemNameOf(product, license), price: product.prices[license] });
+    items.push({ slug: product.slug, fontId: product.fontId, license, name: itemNameOf(product, license), price: product.prices[license], quantity: 1, taxFree: false });
   }
-  return { items, total: items.reduce((s, i) => s + i.price, 0) };
+  return { items, shippingFee: 0, taxFreeAmount: 0, total: items.reduce((s, i) => s + i.price, 0) };
+}
+
+export const MAX_BOOK_QUANTITY = 99;
+// 국내 배송비. 팀이 정하기 전의 임시 값이다.
+export const SHIPPING_FEE = 3000;
+
+/** 책 장바구니를 계산한다. 배송비는 과세로 보고 면세 금액에 넣지 않는다 (세무사 확인 전). */
+export function priceBookCart(raw: unknown, products: BookProduct[]): PricedCart | { error: string } {
+  if (!Array.isArray(raw) || raw.length === 0) return { error: "EMPTY_CART" };
+  if (raw.length > MAX_CART_ITEMS) return { error: "TOO_MANY_ITEMS" };
+  const seen = new Set<string>();
+  const items: PricedItem[] = [];
+  for (const r of raw) {
+    const product = products.find((p) => p.slug === r?.slug);
+    const quantity: unknown = r?.quantity;
+    if (!product) return { error: "INVALID_ITEM" };
+    if (typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < 1 || quantity > MAX_BOOK_QUANTITY) return { error: "INVALID_QUANTITY" };
+    if (seen.has(product.slug)) return { error: "DUPLICATE_ITEM" };
+    seen.add(product.slug);
+    if (product.stock < quantity) return { error: "OUT_OF_STOCK" };
+    items.push({ slug: product.slug, fontId: null, license: null, name: product.name, price: product.price, quantity, taxFree: product.taxFree });
+  }
+  const sum = (list: PricedItem[]) => list.reduce((s, i) => s + i.price * i.quantity, 0);
+  return { items, shippingFee: SHIPPING_FEE, taxFreeAmount: sum(items.filter((i) => i.taxFree)), total: sum(items) + SHIPPING_FEE };
+}
+
+export type ShippingAddress = { recipient: string; phone: string; postcode: string; address1: string; address2: string; memo: string };
+
+/** 국내 배송지만 받는다. 비었거나 형식이 틀리면 null. */
+export function parseShipping(raw: unknown): ShippingAddress | null {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const text = (k: string) => (typeof r[k] === "string" ? r[k].trim() : "");
+  const a = { recipient: text("recipient"), phone: text("phone").replace(/\D/g, ""), postcode: text("postcode"), address1: text("address1"), address2: text("address2"), memo: text("memo") };
+  if (!a.recipient || a.recipient.length > 60 || !a.address1 || a.address1.length > 200 || a.address2.length > 200 || a.memo.length > 200) return null;
+  if (!/^0\d{8,10}$/.test(a.phone) || !/^\d{5}$/.test(a.postcode)) return null;
+  return a;
 }
 
 export function orderNameOf(items: { name: string }[]): string {
@@ -102,8 +133,8 @@ export function orderNameOf(items: { name: string }[]): string {
 }
 
 /** 브라우저(장바구니 화면)에 넘겨도 되는 상품 정보만. 마스터 파일명·fontId 는 빼고 준다. */
-export function publicCatalog() {
-  return PRODUCTS.map((p) => ({ slug: p.slug, family: p.family, style: p.style, prices: p.prices }));
+export function publicCatalog(products: FontProduct[]) {
+  return products.map((p) => ({ slug: p.slug, family: p.family, style: p.style, prices: p.prices }));
 }
 export type PublicProduct = ReturnType<typeof publicCatalog>[number];
 

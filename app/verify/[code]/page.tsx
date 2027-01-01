@@ -11,11 +11,12 @@ export default async function VerifyPage({ params }: { params: Promise<{ code: s
     .from("orders")
     .select("order_no, order_name, status, licensee_name, web_domain, approved_at, order_items(item_name)")
     .eq("order_id", code)
+    .eq("kind", "font")
     .maybeSingle();
   return (
     <div className="narrow">
       <h1>라이선스 확인</h1>
-      {!o || o.status === "READY" || o.status === "FAILED" || o.status === "CONFIRMING" ? (
+      {!o?.licensee_name || o.status === "READY" || o.status === "FAILED" || o.status === "CONFIRMING" ? (
         <p className="error">확인되지 않는 라이선스입니다.</p>
       ) : (
         <div className="card">

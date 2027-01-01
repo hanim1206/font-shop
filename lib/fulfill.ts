@@ -5,11 +5,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { findProduct, LICENSES } from "./catalog";
+import { LICENSES, type LicenseType } from "./catalog";
 import { siteUrl } from "./env";
 import { embedWatermark, makeZip } from "./fontmark";
 import { deliveryMail, sendMail } from "./mail";
 import { getOrderItems, logEvent, type Order, type OrderItem } from "./orders";
+import { findFont } from "./products";
 import { supabaseAdmin } from "./supabase/admin";
 
 export const LINK_DAYS = 7;
@@ -45,7 +46,10 @@ async function clearOrderFiles(orderNo: number) {
   await db.from("order_files").delete().eq("order_no", orderNo);
 }
 
-function licenseText(order: Order, items: OrderItem[]): string {
+type FontItem = OrderItem & { font_id: string; license_type: LicenseType };
+const isFontItem = (i: OrderItem): i is FontItem => i.font_id !== null && i.license_type !== null;
+
+function licenseText(order: Order, items: FontItem[]): string {
   const holder = order.licensee_type === "company" ? `${order.licensee_name} (회사·단체${order.biz_no ? `, 사업자등록번호 ${order.biz_no}` : ""})` : order.licensee_name;
   return [
     "폰트 라이선스 증서",
@@ -63,7 +67,9 @@ function licenseText(order: Order, items: OrderItem[]): string {
   ].join("\n");
 }
 
-export async function fulfillOrder(order: Order): Promise<"done" | "already" | "failed"> {
+export async function fulfillOrder(order: Order): Promise<"done" | "already" | "failed" | "not_font"> {
+  const licensee = order.licensee_name;
+  if (order.kind !== "font" || !licensee) return "not_font"; // 책 주문에는 만들 파일이 없다
   const db = supabaseAdmin();
   const { data: locked } = await db
     .from("orders")
@@ -77,14 +83,14 @@ export async function fulfillOrder(order: Order): Promise<"done" | "already" | "
 
   const tmp = await mkdtemp(path.join(os.tmpdir(), "fontshop-"));
   try {
-    const items = await getOrderItems(order.order_no);
+    const items = (await getOrderItems(order.order_no)).filter(isFontItem);
     if (!items.length) throw new Error("order has no items");
     // 이미 일부 만들어 둔 파일이 있으면(지난 시도가 중간에 실패) 지우고 처음부터 다시 만든다
     await clearOrderFiles(order.order_no);
 
     const bundle: [string, string][] = [];
     for (const item of items) {
-      const product = findProduct(item.product_slug);
+      const product = await findFont(item.product_slug, { includeHidden: true });
       if (!product) throw new Error(`unknown product ${item.product_slug}`);
       const base = product.downloadName.replace(/\.[^.]+$/, "");
       const isWeb = item.license_type === "web";
@@ -94,7 +100,7 @@ export async function fulfillOrder(order: Order): Promise<"done" | "already" | "
         fontId: item.font_id,
         orderNo: order.order_no, // 안 보이는 층에는 주문번호 하나를 모든 파일에 넣는다
         orderId: order.order_id,
-        licensee: order.licensee_name,
+        licensee,
         site: siteUrl(),
         outDir: dir,
         basename: isWeb ? `${base}-Web` : base,
@@ -123,7 +129,7 @@ export async function fulfillOrder(order: Order): Promise<"done" | "already" | "
       orderNo: order.order_no,
       orderName: order.order_name,
       amount: order.amount,
-      licensee: order.licensee_name,
+      licensee,
       link: `${siteUrl()}/download/${token}`,
       expiresAt,
       maxUses: LINK_MAX_USES,

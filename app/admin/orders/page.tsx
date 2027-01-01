@@ -24,16 +24,17 @@ export default async function AdminOrders() {
               <tr key={o.order_no}>
                 <td>#{o.order_no}<br /><span className="muted">{kst(o.created_at)}</span></td>
                 <td>
-                  {o.licensee_name} <span className="muted">({o.licensee_type === "company" ? "회사·단체" : "개인"})</span>
+                  {o.kind === "font" ? <>{o.licensee_name} <span className="muted">({o.licensee_type === "company" ? "회사·단체" : "개인"})</span></> : <>받는 사람 {o.order_shipping?.recipient}</>}
                   {o.biz_no && <><br /><span className="muted">사업자 {o.biz_no}</span></>}
                   <br /><span className="muted">{o.customer_email}</span>
                 </td>
                 <td>
-                  {o.order_items.map((i, k) => <div key={k}>{i.item_name} <span className="muted">{i.unit_price.toLocaleString("ko-KR")}원</span></div>)}
+                  {o.order_items.map((i, k) => <div key={k}>{i.item_name}{i.quantity > 1 && ` × ${i.quantity}`} <span className="muted">{i.unit_price.toLocaleString("ko-KR")}원</span></div>)}
                   {o.web_domain && <div className="muted">Web 도메인: {o.web_domain}</div>}
+                  {o.shipping_fee > 0 && <div className="muted">배송비 {o.shipping_fee.toLocaleString("ko-KR")}원</div>}
                   <strong>{o.amount.toLocaleString("ko-KR")}원</strong> {o.method && <span className="muted">· {o.method}</span>}
                 </td>
-                <td><span className={`badge ${o.status}`}>{o.status}</span>{o.failure && <><br /><span className="error">{o.failure.code}</span></>}</td>
+                <td><span className={`badge ${o.status}`}>{o.status}</span>{o.order_shipping && <><br /><span className="muted">배송 {o.order_shipping.status}</span></>}{o.refunded_amount > 0 && <><br /><span className="muted">환불 {o.refunded_amount.toLocaleString("ko-KR")}원</span></>}{o.failure && <><br /><span className="error">{o.failure.code}</span></>}</td>
                 <td>{o.order_files.map((f) => <div key={f.id}>{f.filename}<br /><span className="muted">sha256 {f.sha256.slice(0, 12)}…</span></div>)}</td>
                 <td className="muted">
                   {o.emails.map((e, i) => <div key={i}>메일 {e.status} → {e.to_email}</div>)}

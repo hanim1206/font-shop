@@ -1,18 +1,17 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { findProduct, LICENSE_TYPES, LICENSES, PRODUCTS, won } from "@/lib/catalog";
+import { LICENSE_TYPES, LICENSES, won } from "@/lib/catalog";
 import { MAX_CHARS_PER_REQUEST } from "@/lib/preview";
+import { findFont } from "@/lib/products";
 import AddToCart from "./AddToCart";
 import Preview from "./Preview";
 
-export function generateStaticParams() {
-  return PRODUCTS.map((p) => ({ slug: p.slug }));
-}
+export const dynamic = "force-dynamic";
 
 // 상세 페이지. 입력한 글자만 서버에서 잘라 받는 미리보기(동적 서브셋)
 export default async function FontPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const p = findProduct(slug);
+  const p = await findFont(slug);
   if (!p) notFound();
   return (
     <>

@@ -143,14 +143,14 @@ isOneToOne: false
                   ]
                 },"order_items": {
                   Row: {
-                    "created_at": string,"font_id": string,"id": string,"item_name": string,"license_type": string,"order_no": number,"product_slug": string,"unit_price": number
+                    "created_at": string,"font_id": string | null,"id": string,"item_name": string,"license_type": string | null,"order_no": number,"product_slug": string,"quantity": number,"tax_free": boolean,"unit_price": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"font_id": string,"id"?: string,"item_name": string,"license_type": string,"order_no": number,"product_slug": string,"unit_price": number
+                    "created_at"?: string,"font_id"?: string | null,"id"?: string,"item_name": string,"license_type"?: string | null,"order_no": number,"product_slug": string,"quantity"?: number,"tax_free"?: boolean,"unit_price": number
                   }
                   Update: {
-                    "created_at"?: string,"font_id"?: string,"id"?: string,"item_name"?: string,"license_type"?: string,"order_no"?: number,"product_slug"?: string,"unit_price"?: number
+                    "created_at"?: string,"font_id"?: string | null,"id"?: string,"item_name"?: string,"license_type"?: string | null,"order_no"?: number,"product_slug"?: string,"quantity"?: number,"tax_free"?: boolean,"unit_price"?: number
                   }
                   Relationships: [
                     {
@@ -161,19 +161,73 @@ isOneToOne: false
       referencedColumns: ["order_no"]
     }
                   ]
-                },"orders": {
+                },"order_shipping": {
                   Row: {
-                    "amount": number,"approved_at": string | null,"biz_no": string | null,"created_at": string,"customer_email": string,"eula_agreed_at": string,"failure": Json | null,"font_id": string | null,"fulfill_started_at": string | null,"fulfilled_at": string | null,"licensee_name": string,"licensee_type": string,"method": string | null,"order_id": string,"order_name": string,"order_no": number,"payment_key": string | null,"product_slug": string | null,"receipt_url": string | null,"status": Database["public"]['Enums']["order_status"],"updated_at": string,"user_id": string,"web_domain": string | null,"withdrawal_waiver_agreed_at": string
+                    "address1": string,"address2": string,"courier": string | null,"created_at": string,"delivered_at": string | null,"memo": string,"order_no": number,"phone": string,"postcode": string,"recipient": string,"shipped_at": string | null,"status": string,"tracking_no": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"approved_at"?: string | null,"biz_no"?: string | null,"created_at"?: string,"customer_email": string,"eula_agreed_at": string,"failure"?: Json | null,"font_id"?: string | null,"fulfill_started_at"?: string | null,"fulfilled_at"?: string | null,"licensee_name": string,"licensee_type"?: string,"method"?: string | null,"order_id": string,"order_name": string,"order_no"?: never,"payment_key"?: string | null,"product_slug"?: string | null,"receipt_url"?: string | null,"status"?: Database["public"]['Enums']["order_status"],"updated_at"?: string,"user_id": string,"web_domain"?: string | null,"withdrawal_waiver_agreed_at": string
+                    "address1": string,"address2"?: string,"courier"?: string | null,"created_at"?: string,"delivered_at"?: string | null,"memo"?: string,"order_no": number,"phone": string,"postcode": string,"recipient": string,"shipped_at"?: string | null,"status"?: string,"tracking_no"?: string | null
                   }
                   Update: {
-                    "amount"?: number,"approved_at"?: string | null,"biz_no"?: string | null,"created_at"?: string,"customer_email"?: string,"eula_agreed_at"?: string,"failure"?: Json | null,"font_id"?: string | null,"fulfill_started_at"?: string | null,"fulfilled_at"?: string | null,"licensee_name"?: string,"licensee_type"?: string,"method"?: string | null,"order_id"?: string,"order_name"?: string,"order_no"?: never,"payment_key"?: string | null,"product_slug"?: string | null,"receipt_url"?: string | null,"status"?: Database["public"]['Enums']["order_status"],"updated_at"?: string,"user_id"?: string,"web_domain"?: string | null,"withdrawal_waiver_agreed_at"?: string
+                    "address1"?: string,"address2"?: string,"courier"?: string | null,"created_at"?: string,"delivered_at"?: string | null,"memo"?: string,"order_no"?: number,"phone"?: string,"postcode"?: string,"recipient"?: string,"shipped_at"?: string | null,"status"?: string,"tracking_no"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "order_shipping_order_no_fkey"
+      columns: ["order_no"]
+isOneToOne: true
+      referencedRelation: "orders"
+      referencedColumns: ["order_no"]
+    }
+                  ]
+                },"orders": {
+                  Row: {
+                    "amount": number,"approved_at": string | null,"biz_no": string | null,"created_at": string,"customer_email": string,"eula_agreed_at": string | null,"failure": Json | null,"font_id": string | null,"fulfill_started_at": string | null,"fulfilled_at": string | null,"kind": Database["public"]['Enums']["product_kind"],"licensee_name": string | null,"licensee_type": string,"method": string | null,"order_id": string,"order_name": string,"order_no": number,"payment_key": string | null,"product_slug": string | null,"receipt_url": string | null,"refunded_amount": number,"shipping_fee": number,"status": Database["public"]['Enums']["order_status"],"stock_reserved_at": string | null,"tax_free_amount": number,"updated_at": string,"user_id": string,"web_domain": string | null,"withdrawal_waiver_agreed_at": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"approved_at"?: string | null,"biz_no"?: string | null,"created_at"?: string,"customer_email": string,"eula_agreed_at"?: string | null,"failure"?: Json | null,"font_id"?: string | null,"fulfill_started_at"?: string | null,"fulfilled_at"?: string | null,"kind": Database["public"]['Enums']["product_kind"],"licensee_name"?: string | null,"licensee_type"?: string,"method"?: string | null,"order_id": string,"order_name": string,"order_no"?: never,"payment_key"?: string | null,"product_slug"?: string | null,"receipt_url"?: string | null,"refunded_amount"?: number,"shipping_fee"?: number,"status"?: Database["public"]['Enums']["order_status"],"stock_reserved_at"?: string | null,"tax_free_amount"?: number,"updated_at"?: string,"user_id": string,"web_domain"?: string | null,"withdrawal_waiver_agreed_at"?: string | null
+                  }
+                  Update: {
+                    "amount"?: number,"approved_at"?: string | null,"biz_no"?: string | null,"created_at"?: string,"customer_email"?: string,"eula_agreed_at"?: string | null,"failure"?: Json | null,"font_id"?: string | null,"fulfill_started_at"?: string | null,"fulfilled_at"?: string | null,"kind"?: Database["public"]['Enums']["product_kind"],"licensee_name"?: string | null,"licensee_type"?: string,"method"?: string | null,"order_id"?: string,"order_name"?: string,"order_no"?: never,"payment_key"?: string | null,"product_slug"?: string | null,"receipt_url"?: string | null,"refunded_amount"?: number,"shipping_fee"?: number,"status"?: Database["public"]['Enums']["order_status"],"stock_reserved_at"?: string | null,"tax_free_amount"?: number,"updated_at"?: string,"user_id"?: string,"web_domain"?: string | null,"withdrawal_waiver_agreed_at"?: string | null
                   }
                   Relationships: [
                     
+                  ]
+                },"products": {
+                  Row: {
+                    "created_at": string,"description": string,"download_name": string | null,"font_id": string | null,"kind": Database["public"]['Enums']["product_kind"],"master_file": string | null,"name": string,"on_sale": boolean,"price": number | null,"price_desktop": number | null,"price_web": number | null,"sample": string | null,"slug": string,"sort": number,"stock": number | null,"style": string | null,"tax_free": boolean,"updated_at": string,"weight": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"description"?: string,"download_name"?: string | null,"font_id"?: string | null,"kind": Database["public"]['Enums']["product_kind"],"master_file"?: string | null,"name": string,"on_sale"?: boolean,"price"?: number | null,"price_desktop"?: number | null,"price_web"?: number | null,"sample"?: string | null,"slug": string,"sort"?: number,"stock"?: number | null,"style"?: string | null,"tax_free"?: boolean,"updated_at"?: string,"weight"?: number | null
+                  }
+                  Update: {
+                    "created_at"?: string,"description"?: string,"download_name"?: string | null,"font_id"?: string | null,"kind"?: Database["public"]['Enums']["product_kind"],"master_file"?: string | null,"name"?: string,"on_sale"?: boolean,"price"?: number | null,"price_desktop"?: number | null,"price_web"?: number | null,"sample"?: string | null,"slug"?: string,"sort"?: number,"stock"?: number | null,"style"?: string | null,"tax_free"?: boolean,"updated_at"?: string,"weight"?: number | null
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"refunds": {
+                  Row: {
+                    "amount": number,"canceled_at": string,"created_at": string,"id": string,"order_no": number,"reason": string | null,"tax_free_amount": number,"transaction_key": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"canceled_at": string,"created_at"?: string,"id"?: string,"order_no": number,"reason"?: string | null,"tax_free_amount"?: number,"transaction_key": string
+                  }
+                  Update: {
+                    "amount"?: number,"canceled_at"?: string,"created_at"?: string,"id"?: string,"order_no"?: number,"reason"?: string | null,"tax_free_amount"?: number,"transaction_key"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "refunds_order_no_fkey"
+      columns: ["order_no"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["order_no"]
+    }
                   ]
                 }
           }
@@ -181,14 +235,20 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "use_download_link":
+            "release_stock":
+{ Args: { "p_order_no": number }; Returns: boolean
+                           },
+"reserve_stock":
+{ Args: { "p_order_no": number }; Returns: boolean
+                           },
+"use_download_link":
 { Args: { "p_token_hash": string }; Returns: {
               "link_id": string,"max_uses": number,"order_no": number,"uses": number
             }[]
                            }
           }
           Enums: {
-            "order_status": "READY"|"CONFIRMING"|"PAID"|"FAILED"|"CANCELED"
+            "order_status": "READY"|"CONFIRMING"|"PAID"|"FAILED"|"CANCELED","product_kind": "font"|"book"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -308,7 +368,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "order_status": ["READY", "CONFIRMING", "PAID", "FAILED", "CANCELED"]
+            "order_status": ["READY", "CONFIRMING", "PAID", "FAILED", "CANCELED"],"product_kind": ["font", "book"]
           }
         }
 } as const

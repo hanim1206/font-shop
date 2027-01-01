@@ -4,7 +4,7 @@
 import "server-only";
 import { readFile } from "node:fs/promises";
 import subsetFont from "subset-font";
-import type { Product } from "./catalog";
+import type { FontProduct } from "./catalog";
 import { ensureMaster } from "./masters";
 
 export const MAX_CHARS_PER_REQUEST = 60; // 서로 다른 글자 기준
@@ -32,7 +32,7 @@ export function allowGlyphs(ip: string, chars: string[]): boolean {
   return true;
 }
 
-export async function previewWoff2(product: Product, chars: string[]): Promise<Buffer> {
+export async function previewWoff2(product: FontProduct, chars: string[]): Promise<Buffer> {
   const key = `${product.fontId}:${chars.join("")}`;
   const hit = cache.get(key);
   if (hit) return hit;

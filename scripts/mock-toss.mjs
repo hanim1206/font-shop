@@ -22,7 +22,11 @@ http
     if (req.method === "POST" && c) {
       const p = payments.get(decodeURIComponent(c[1]));
       if (!p) return send(res, 404, {});
-      p.payment = { ...p.payment, status: "CANCELED", balanceAmount: 0 };
+      // ?amount= 를 주면 그만큼만 부분 취소
+      const amount = Number(url.searchParams.get("amount")) || p.payment.balanceAmount;
+      const balanceAmount = p.payment.balanceAmount - amount;
+      const cancel = { transactionKey: `mocktx_${Date.now()}_${Math.random().toString(36).slice(2)}`, cancelAmount: amount, taxFreeAmount: 0, cancelReason: "테스트 취소", canceledAt: new Date().toISOString(), cancelStatus: "DONE" };
+      p.payment = { ...p.payment, status: balanceAmount ? "PARTIAL_CANCELED" : "CANCELED", balanceAmount, cancels: [...(p.payment.cancels ?? []), cancel] };
       return send(res, 200, p.payment);
     }
     const auth = Buffer.from((req.headers.authorization || "").replace(/^Basic /, ""), "base64").toString();

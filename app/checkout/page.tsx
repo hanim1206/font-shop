@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LICENSE_TYPES, LICENSES, publicCatalog } from "@/lib/catalog";
+import { listFonts } from "@/lib/products";
 import { currentUser } from "@/lib/supabase/server";
 import CheckoutForm from "./CheckoutForm";
 
@@ -14,7 +15,7 @@ export default async function CheckoutPage() {
       <p className="muted"><Link href="/cart">← 장바구니</Link></p>
       <h1>결제</h1>
       <CheckoutForm
-        catalog={publicCatalog()}
+        catalog={publicCatalog(await listFonts())}
         licenseLabels={Object.fromEntries(LICENSE_TYPES.map((t) => [t, LICENSES[t].label]))}
         email={user.email ?? ""}
         clientKey={process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY ?? ""}

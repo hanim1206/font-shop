@@ -64,6 +64,7 @@ export default function CheckoutForm({ catalog, licenseLabels, email, clientKey,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          kind: "font",
           items: lines.map((l) => ({ slug: l.slug, license: l.license })),
           licenseeName: licensee,
           licenseeType,

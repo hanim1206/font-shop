@@ -7,7 +7,7 @@ Noto Sans KR(SIL OFL 1.1) 가변 폰트를 받아 Regular(400)·Bold(700) 정적
   pip install -r worker/requirements.txt
   python3 worker/make_dummy_fonts.py
 
-실제 폰트로 바꿀 때: fonts/masters/ 에 파일을 넣고 lib/catalog.ts 의 fontId·masterFile 만 고친다.
+실제 폰트로 바꿀 때: fonts/masters/ 에 파일을 넣고 products 표의 font_id·master_file 을 고친다.
 fontId 를 바꾸면 워터마크 위치가 바뀌므로, 한 번 판매를 시작한 마스터의 fontId 는 그대로 둔다.
 """
 import os
@@ -24,7 +24,7 @@ SRC_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanskr/No
 SRC = os.path.join(CACHE, "NotoSansKR-VF.ttf")
 
 FAMILY = "Hanim Dummy Gothic"
-# (스타일, wght, font_id) — font_id 는 lib/catalog.ts 와 같아야 한다
+# (스타일, wght, font_id) — font_id 는 supabase/seed.sql 과 같아야 한다
 STYLES = [
     ("Regular", 400, "HanimDummyGothic-Regular-1.000"),
     ("Bold", 700, "HanimDummyGothic-Bold-1.000"),

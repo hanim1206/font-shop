@@ -1,11 +1,11 @@
 // 상세페이지 미리보기용 동적 서브셋. GET /api/preview?font=<slug>&text=<글자들>
 import { NextResponse } from "next/server";
-import { findProduct } from "@/lib/catalog";
 import { allowGlyphs, MAX_CHARS_PER_REQUEST, previewWoff2, uniqueChars } from "@/lib/preview";
+import { findFont } from "@/lib/products";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const product = findProduct(url.searchParams.get("font") ?? "");
+  const product = await findFont(url.searchParams.get("font") ?? "");
   if (!product) return new NextResponse("unknown font", { status: 404 });
 
   // 다른 사이트에서 이 주소를 @font-face 로 끌어다 쓰지 못하게 (브라우저가 보내는 헤더 기준, 억지력)

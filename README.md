@@ -38,6 +38,15 @@ fulfillOrder()  (lib/fulfill.ts, 주문당 한 번만)
 POST /api/webhooks/toss  본문을 믿지 않고 paymentKey 로 재조회. DONE(승인 응답 유실 복구) / CANCELED(→ 다운로드 차단)
 ```
 
+## 상품과 주문
+
+- 상품, 가격, 재고는 DB `products` 표에 있다. 로컬에는 `supabase/seed.sql` 이 가짜 폰트 2개와 가짜 책 2개를 넣는다.
+- 폰트와 책은 따로 결제한다. 주문마다 `orders.kind`(`font` 또는 `book`)가 하나이고, 한 주문에 섞으면 거절한다.
+- 책 주문에는 배송지(`order_shipping`), 수량, 면세 금액(`tax_free_amount`)이 있고 워터마크 파일은 만들지 않는다. 책을 고르고 배송지를 넣는 화면은 아직 없고 API 만 있다.
+- 재고는 결제 승인 직전에 줄인다(`reserve_stock`). 승인이 실패하거나 보내기 전에 전액 취소되면 되돌린다(`release_stock`). 일부만 환불할 때는 어느 책인지 토스가 알려 주지 않으므로 재고를 직접 맞춘다.
+- 일부만 취소하면 주문은 `PAID` 로 남고 `refunds` 와 `refunded_amount` 에 기록한다. 전액 취소일 때만 `CANCELED` 가 되어 다운로드가 막힌다.
+- 배송비 3,000원(`SHIPPING_FEE`)과 책의 면세 여부는 임시 값이다.
+
 ## 보안 포인트
 
 - **동적 서브셋 미리보기** (`lib/preview.ts`): 브라우저엔 입력한 글자만 든 작은 woff2 가 간다. 전체 폰트는 절대 안 내려감. 한 번에 서로 다른 글자 60자, IP 당 한 시간 1,500자 상한(글자를 바꿔 가며 모으는 것 방지), 다른 사이트에서 `@font-face` 로 끌어다 쓰면 403 (`Sec-Fetch-Site`). 마스터 파일은 `fonts/masters/`(공개 폴더 아님, git 제외).
@@ -90,6 +99,9 @@ TOSS_API_BASE=http://localhost:4010 npx next start &           # .env.local 의 
 node scripts/e2e.mjs                                            # Playwright 로 실제 화면을 돌린다
 ```
 
+`supabase db reset` 을 하면 주문번호가 처음부터 다시 시작하므로 Mailpit 의 예전 메일도 지운다 (`curl -X DELETE http://127.0.0.1:54324/api/v1/messages`).
+2027-01-01 에는 책 주문, 부분 취소, 동시 결제를 더한 24개가 모두 통과했다.
+
 2026-11-02 결과 (모두 통과):
 
 ```
@@ -116,7 +128,7 @@ node scripts/e2e.mjs                                            # Playwright 로
 ## 실제 폰트로 바꾸기
 
 1. 폰트 파일을 `fonts/masters/` 에 넣는다 (레포에 올리지 않음).
-2. `lib/catalog.ts` 의 `fontId`·`masterFile`·`downloadName`·가격을 고친다.
+2. `products` 표의 `font_id`·`master_file`·`download_name`·가격을 고친다.
 3. `fontId` 와 `FONTMARK_SECRET`, `worker/fontmark.py` 의 `PLAN_VERSION` 은 판매를 시작한 뒤 바꾸지 않는다. 바꾸면 이미 판 파일에서 주문번호를 못 읽는다.
 
 ## Cloud Run 배포
@@ -134,8 +146,9 @@ Docker 없이 Cloud Build 로 이미지를 만든다 (`cloudbuild.yaml`, `script
 ## 배포할 때
 
 `Dockerfile` 로 웹과 워터마크를 한 컨테이너에 담는다. `NEXT_PUBLIC_` 값은 빌드 때 코드에 들어가므로 `--build-arg` 로 넘기고, 서버 코드도 읽으므로 실행 환경변수에도 똑같이 넣는다.
-폰트 원본은 이미지에 넣지 않는다. 비공개 버킷 `masters` 에 `lib/catalog.ts` 의 `masterFile` 이름으로 올려 두면 처음 쓸 때 내려받는다.
+폰트 원본은 이미지에 넣지 않는다. 비공개 버킷 `masters` 에 `products.master_file` 이름으로 올려 두면 처음 쓸 때 내려받는다.
 
+- **DB 와 앱을 함께 바꾼다**: `20270101000000_products_books_refunds` 를 적용하면 예전 코드는 주문을 만들지 못한다(`orders.kind` 필수). 마이그레이션 직후 새 코드를 배포하고, `products` 표에 상품을 넣어야 목록이 보인다.
 - Supabase 클라우드 프로젝트 생성 → `npx supabase link` → `npx supabase db push`. Auth 설정에서 **이메일 인증(Confirm email)을 켠다** (로컬은 꺼져 있음). Site URL·Redirect URL 에 배포 주소 + `/auth/callback`.
 - 워터마크는 Python 이 필요하다. Vercel 같은 서버리스에선 Python 을 같이 못 돌리므로, 웹은 Vercel 에 두고 `fontmark` 를 작은 워커(Fly.io, Railway 등)로 떼어 큐로 연결하거나, 둘 다 Python 이 깔린 컨테이너 하나(Render, Fly)에 올린다.
 - 동적 서브셋 IP 제한은 지금 메모리에 있다. 서버가 여러 대면 Redis(Upstash 등)로 옮긴다.
@@ -145,7 +158,8 @@ Docker 없이 Cloud Build 로 이미지를 만든다 (`cloudbuild.yaml`, `script
 
 | 파일 | 역할 |
 |---|---|
-| `lib/catalog.ts` | 상품·가격·판매자 정보 (가격의 단일 출처) |
+| `lib/products.ts` | `products` 표에서 상품·가격·재고 읽기 |
+| `lib/catalog.ts` | 상품 타입, 장바구니 금액 계산, 배송지 검사, 판매자 정보 |
 | `lib/preview.ts`, `app/api/preview` | 동적 서브셋 미리보기 (harfbuzz wasm, `subset-font`) |
 | `lib/orders.ts` | 주문 저장·조건부 상태 전이 |
 | `lib/toss.ts` | 토스 승인·조회 API |

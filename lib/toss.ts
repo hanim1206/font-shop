@@ -25,10 +25,20 @@ export type TossPayment = {
     | "ABORTED"
     | "EXPIRED";
   totalAmount: number;
-  balanceAmount: number;
+  balanceAmount: number; // 취소하고 남은 금액. totalAmount 는 취소해도 바뀌지 않는다
+  cancels?: TossCancel[] | null;
   method?: string;
   approvedAt?: string;
   receipt?: { url: string } | null;
+};
+
+export type TossCancel = {
+  transactionKey: string;
+  cancelAmount: number;
+  taxFreeAmount?: number;
+  cancelReason?: string;
+  canceledAt: string;
+  cancelStatus: string;
 };
 
 export type TossError = { code: string; message: string };

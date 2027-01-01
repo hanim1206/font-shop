@@ -34,7 +34,7 @@ function ConfirmProgress({ finished, stopped }: { finished: boolean; stopped: bo
   );
 }
 
-type Confirmed = { orderNo: number; orderName: string; amount: number; method?: string; receiptUrl?: string; customerEmail: string; fulfilled: boolean };
+type Confirmed = { kind: "font" | "book"; orderNo: number; orderName: string; amount: number; method?: string; receiptUrl?: string; customerEmail: string; fulfilled: boolean };
 
 export default function ConfirmPayment(props: { paymentKey: string; orderId: string; amount: string }) {
   const [state, setState] = useState<{ done?: Confirmed; error?: string }>({});
@@ -48,7 +48,7 @@ export default function ConfirmPayment(props: { paymentKey: string; orderId: str
       .then(async (r) => {
         const body = await r.json();
         if (!r.ok) throw new Error(body.message ?? body.error);
-        clearCart(); // 결제가 끝났으니 장바구니를 비운다
+        if (body.order.kind === "font") clearCart(); // 결제가 끝났으니 폰트 장바구니를 비운다
         setState({ done: body.order });
         setTimeout(() => setShowResult(true), 400); // 100% 를 잠깐 보여 준다
       })
@@ -82,12 +82,14 @@ export default function ConfirmPayment(props: { paymentKey: string; orderId: str
           <dt>상품</dt><dd>{o.orderName}</dd>
           <dt>결제</dt><dd>{o.amount.toLocaleString("ko-KR")}원 · {o.method}</dd>
         </dl>
-        {o.fulfilled ? (
+        {o.kind === "book" ? (
+          <p>책을 포장해서 보내 드립니다. 배송 상태는 내 구매내역에서 볼 수 있습니다.</p>
+        ) : o.fulfilled ? (
           <p><strong>{o.customerEmail}</strong> 로 다운로드 링크를 보냈습니다. 파일에는 주문번호 #{o.orderNo} 가 기록되어 있습니다.</p>
         ) : (
           <p className="error">파일 생성이 늦어지고 있습니다. 준비되면 메일로 보내드리고, 내 구매내역에도 표시됩니다.</p>
         )}
-        <p><Link className="btn" href="/account">내 구매내역에서 바로 받기</Link></p>
+        <p><Link className="btn" href="/account">{o.kind === "book" ? "내 구매내역 보기" : "내 구매내역에서 바로 받기"}</Link></p>
         {o.receiptUrl && <p className="muted"><a href={o.receiptUrl} target="_blank" rel="noreferrer">카드 영수증 보기</a></p>}
       </div>
     </>
